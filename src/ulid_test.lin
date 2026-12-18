@@ -1,0 +1,447 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.rand
+import std.testing
+
+fun ContainsByte(s: String, target: U8) -> Bool {
+	var i = 0
+	for i < s.Len() {
+		if s.ByteAt(i) == target { return true }
+		i += 1
+	}
+	false
+}
+
+@Test
+fun TestCanonicalUlidVectors(t: ^testing.Test) {
+	let z = Zero()
+	t.Assert(z.IsZero(), "Zero() must be zero")
+	t.Equal(z.TimestampMs(), 0 as U64)
+	t.Equal(z.ToString(), "00000000000000000000000000")
+
+	let zp = match Parse("00000000000000000000000000") {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Max()
+		}
+	}
+	t.Assert(zp.IsZero(), "parsed zero ULID must be zero")
+	t.Assert(z.Equals(zp), "Zero() must equal parsed zero")
+
+	let m = Max()
+	t.Assert(!m.IsZero(), "Max() must not be zero")
+	t.Equal(m.TimestampMs(), 281474976710655 as U64)
+	t.Equal(m.ToString(), "7ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+
+	let mp = match Parse("7zzzzzzzzzzzzzzzzzzzzzzzzz") {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Assert(m.Equals(mp), "case-insensitive parse of max ULID must equal Max()")
+	t.Equal(mp.ToString(), "7ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+
+	// Canonical ULID spec vector: 01ARZ3NDEKTSV4RRFFQ69G5FAV -> timestamp 1469922850259
+	let specVec = match Parse("01ARZ3NDEKTSV4RRFFQ69G5FAV") {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Equal(specVec.TimestampMs(), 1469922850259 as U64)
+	t.Equal(specVec.ToString(), "01ARZ3NDEKTSV4RRFFQ69G5FAV")
+
+	let specLower = match Parse("01arz3ndektsv4rrffq69g5fav") {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Assert(specVec.Equals(specLower), "lowercase Crockford Base32 must decode identically")
+	t.Equal(specLower.ToString(), "01ARZ3NDEKTSV4RRFFQ69G5FAV")
+
+	// Exercise all 32 Crockford Base32 symbols
+	let all1 = "0123456789ABCDEFGHJKMNPQRS"
+	let all2 = "7TVWXYZ0123456789ABCDEFGHJ"
+	let uAll1 = match Parse(all1) {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	let uAll2 = match Parse(all2) {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Equal(uAll1.ToString(), all1)
+	t.Equal(uAll2.ToString(), all2)
+	t.Assert(FromBytes(uAll1.bytes).Equals(uAll1), "FromBytes round-trip must preserve bytes")
+}
+
+@Test
+fun TestUlidValidationAndOverflow(t: ^testing.Test) {
+	t.Assert(IsValid("00000000000000000000000000"), "min ULID must be valid")
+	t.Assert(IsValid("7ZZZZZZZZZZZZZZZZZZZZZZZZZ"), "max ULID must be valid")
+	t.Assert(IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAV"), "spec vector must be valid")
+
+	// 128-bit overflow (first character > '7')
+	t.Assert(!IsValid("80000000000000000000000000"), "8... overflows 128 bits")
+	t.Assert(!IsValid("90000000000000000000000000"), "9... overflows 128 bits")
+	t.Assert(!IsValid("A0000000000000000000000000"), "A... overflows 128 bits")
+	t.Assert(!IsValid("ZZZZZZZZZZZZZZZZZZZZZZZZZZ"), "Z... overflows 128 bits")
+
+	// Invalid lengths
+	t.Assert(!IsValid(""), "empty string must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FA"), "25-char string must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAVV"), "27-char string must be rejected")
+
+	// Excluded Crockford letters I, L, O, U (upper and lower) & punctuation
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAI"), "letter I must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAi"), "letter i must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAL"), "letter L must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAl"), "letter l must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAO"), "letter O must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAo"), "letter o must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAU"), "letter U must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAu"), "letter u must be rejected")
+	t.Assert(!IsValid("01ARZ3NDEK-SV4RRFFQ69G5FAV"), "hyphen must be rejected")
+
+	var rng = rand.Rng.Seed(42 as U64)
+	if let .Err(e) = FromTime(MAX_TIME_MS, var rng) {
+		t.Fail("FromTime(MAX_TIME_MS) must succeed: " + e)
+	}
+	if let .Ok(_) = FromTime(MAX_TIME_MS + 1 as U64, var rng) {
+		t.Fail("FromTime(MAX_TIME_MS + 1) must fail")
+	}
+	let wrapped = Generate(MAX_TIME_MS + 1 as U64, var rng)
+	t.Equal(wrapped.TimestampMs(), 0 as U64)
+}
+
+@Test
+fun TestChronologicalAndLexicographicalOrdering(t: ^testing.Test) {
+	var rng = rand.Rng.Seed(101 as U64)
+	let t0 = Generate(0 as U64, var rng)
+	let t1 = Generate(1 as U64, var rng)
+	let t2 = Generate(1469922850259 as U64, var rng)
+	let t3 = Generate(1700000000000 as U64, var rng)
+	let t4 = Generate(MAX_TIME_MS, var rng)
+
+	t.Equal(t0.Compare(t1), -1)
+	t.Equal(t1.Compare(t2), -1)
+	t.Equal(t2.Compare(t3), -1)
+	t.Equal(t3.Compare(t4), -1)
+	t.Equal(t4.Compare(t0), 1)
+	t.Equal(t2.Compare(t2), 0)
+
+	t.Assert(t0.ToString() < t1.ToString(), "t0 < t1 lexicographically")
+	t.Assert(t1.ToString() < t2.ToString(), "t1 < t2 lexicographically")
+	t.Assert(t2.ToString() < t3.ToString(), "t2 < t3 lexicographically")
+	t.Assert(t3.ToString() < t4.ToString(), "t3 < t4 lexicographically")
+
+	// Pairwise equivalence between binary Compare and string lexicographical order
+	var samples = List[Ulid].New()
+	var i = 0
+	for i < 32 {
+		let ts = rng.NextU64() & MAX_TIME_MS
+		samples.Push(Generate(ts, var rng))
+		i += 1
+	}
+	i = 0
+	for i < samples.Len() {
+		var j = i + 1
+		for j < samples.Len() {
+			let a = samples[i]
+			let b = samples[j]
+			let sa = a.ToString()
+			let sb = b.ToString()
+			let cmp = a.Compare(b)
+			if cmp < 0 {
+				t.Assert(sa < sb, "Compare < 0 must imply ToString() <")
+			} else if cmp > 0 {
+				t.Assert(sa > sb, "Compare > 0 must imply ToString() >")
+			} else {
+				t.Equal(sa, sb)
+			}
+			j += 1
+		}
+		i += 1
+	}
+
+	let live = New()
+	t.Equal(live.ToString().Len(), 26)
+	t.Assert(IsValid(live.ToString()), "New() must produce valid ULID")
+}
+
+@Test
+fun TestMonotonicIncrementCarryAndOverflow(t: ^testing.Test) {
+	var mono = Monotonic.New(2026 as U64)
+
+	// First call at timestamp 0 must still draw random entropy
+	let firstZero = match mono.NextAt(0 as U64) {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Equal(firstZero.TimestampMs(), 0 as U64)
+	t.Assert(!firstZero.IsZero(), "NextAt(0) on fresh generator must have non-zero randomness")
+
+	// 100 ULIDs within the exact same millisecond must strictly increment by +1
+	let fixedMs = 1700000000500 as U64
+	var prev = match mono.NextAt(fixedMs) {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	var step = 0
+	for step < 100 {
+		let curr = match mono.NextAt(fixedMs) {
+			.Ok(u) => u
+			.Err(e) => {
+				t.Fail(e)
+				Zero()
+			}
+		}
+		t.Equal(curr.TimestampMs(), fixedMs)
+		t.Equal(prev.Compare(curr), -1)
+		t.Assert(prev.ToString() < curr.ToString(), "same-ms monotonic ULIDs must sort strictly ascending")
+		prev = curr
+		step += 1
+	}
+
+	// Clock drift backwards must preserve lastMs and continue monotonic increment
+	let drifted = match mono.NextAt(fixedMs - 50 as U64) {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Equal(drifted.TimestampMs(), fixedMs)
+	t.Equal(prev.Compare(drifted), -1)
+	t.Assert(prev.ToString() < drifted.ToString(), "backward clock drift must remain strictly monotonic")
+
+	// Multi-byte carry propagation across bytes[13..16]: [..., 0x00, 0xFF, 0xFF] + 1 -> [..., 0x01, 0x00, 0x00]
+	var carryBase = Array[U8, 16].Zero()
+	carryBase[5] = 0x2A as U8
+	carryBase[13] = 0x00 as U8
+	carryBase[14] = 0xFF as U8
+	carryBase[15] = 0xFF as U8
+	var carryGen = Monotonic.WithLast(99 as U64, FromBytes(carryBase))
+	let carried = match carryGen.NextAt(42 as U64) {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Equal(carried.TimestampMs(), 42 as U64)
+	t.Equal(carried.bytes[13], 0x01 as U8)
+	t.Equal(carried.bytes[14], 0x00 as U8)
+	t.Equal(carried.bytes[15], 0x00 as U8)
+
+	// 80-bit random entropy overflow when all 10 random bytes are 0xFF
+	var nearOverflowBytes = Array[U8, 16].Zero()
+	nearOverflowBytes[5] = 0x64 as U8 // ts = 100
+	var k = 6
+	for k < 15 {
+		nearOverflowBytes[k] = 0xFF as U8
+		k += 1
+	}
+	nearOverflowBytes[15] = 0xFE as U8
+	var overflowGen = Monotonic.WithLast(7 as U64, FromBytes(nearOverflowBytes))
+
+	let atLimit = match overflowGen.NextAt(100 as U64) {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Equal(atLimit.bytes[15], 0xFF as U8)
+	let randPart = atLimit.RandomBytes()
+	t.Equal(randPart[0], 0xFF as U8)
+	t.Equal(randPart[9], 0xFF as U8)
+
+	// Next call at same ms must return overflow error
+	match overflowGen.NextAt(100 as U64) {
+		.Ok(_) => t.Fail("expected monotonic entropy overflow error when 80-bit randomness wraps")
+		.Err(e) => t.Equal(e, "ulid: monotonic entropy overflow")
+	}
+
+	// Advancing to next millisecond must recover cleanly
+	let recovered = match overflowGen.NextAt(101 as U64) {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Equal(recovered.TimestampMs(), 101 as U64)
+	t.Assert(atLimit.ToString() < recovered.ToString(), "next millisecond ULID must sort after overflow limit")
+
+	// Reject timestamp > MAX_TIME_MS
+	if let .Ok(_) = overflowGen.NextAt(MAX_TIME_MS + 1 as U64) {
+		t.Fail("NextAt(MAX_TIME_MS + 1) must return error")
+	}
+
+	// Live Default() + Next()
+	var liveMono = Monotonic.Default()
+	let a = match liveMono.Next() {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	let b = match liveMono.Next() {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Assert(a.ToString() < b.ToString(), "Monotonic.Next() must produce strictly increasing ULIDs")
+}
+
+@Test
+fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
+	let id = NanoId()
+	t.Equal(id.Len(), DEFAULT_SIZE)
+	var i = 0
+	for i < id.Len() {
+		t.Assert(ContainsByte(DEFAULT_ALPHABET, id.ByteAt(i)), "NanoId() char must belong to DEFAULT_ALPHABET")
+		i += 1
+	}
+
+	let id12 = match NanoIdWithSize(12) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			""
+		}
+	}
+	t.Equal(id12.Len(), 12)
+
+	var rngA = rand.Rng.Seed(777 as U64)
+	var rngB = rand.Rng.Seed(777 as U64)
+	let detA = match NanoIdWithRng(21, var rngA) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			""
+		}
+	}
+	let detB = match NanoIdWithRng(21, var rngB) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			""
+		}
+	}
+	t.Equal(detA, detB)
+	t.Equal(detA.Len(), 21)
+
+	// Zero size and single-character alphabet
+	var rng = rand.Rng.Seed(55 as U64)
+	let emptyId = match NanoIdCustom("abc", 0, var rng) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			"err"
+		}
+	}
+	t.Equal(emptyId, "")
+
+	let singleAlpha = match NanoIdCustom("Z", 6, var rng) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			""
+		}
+	}
+	t.Equal(singleAlpha, "ZZZZZZ")
+
+	// Non-power-of-two alphabet ("012", len=3, mask=3) uniformity & membership check
+	let tri = match NanoIdCustom("012", 900, var rng) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			""
+		}
+	}
+	t.Equal(tri.Len(), 900)
+	var c0 = 0
+	var c1 = 0
+	var c2 = 0
+	i = 0
+	for i < tri.Len() {
+		let b = tri.ByteAt(i)
+		if b == b'0' {
+			c0 += 1
+		} else if b == b'1' {
+			c1 += 1
+		} else if b == b'2' {
+			c2 += 1
+		} else {
+			t.Fail("unexpected byte in custom NanoID output")
+		}
+		i += 1
+	}
+	t.Assert(c0 > 240 && c0 < 360, "unbiased rejection sampling for '0'")
+	t.Assert(c1 > 240 && c1 < 360, "unbiased rejection sampling for '1'")
+	t.Assert(c2 > 240 && c2 < 360, "unbiased rejection sampling for '2'")
+
+	// Unicode multi-byte alphabet
+	let uni = match NanoIdCustom("甲乙丙丁", 10, var rng) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			""
+		}
+	}
+	t.Equal(uni.Chars().ToList().Len(), 10)
+
+	// Validation errors: negative size, empty alphabet, > 255 alphabet
+	if let .Ok(_) = NanoIdCustom(DEFAULT_ALPHABET, -1, var rng) {
+		t.Fail("negative NanoID size must fail")
+	}
+	if let .Ok(_) = NanoIdCustom("", 10, var rng) {
+		t.Fail("empty NanoID alphabet must fail")
+	}
+	if let .Ok(_) = NanoIdCustom("", 0, var rng) {
+		t.Fail("empty NanoID alphabet with size 0 must still fail")
+	}
+
+	let sb255 = StringBuilder.New()
+	i = 0
+	for i < 255 {
+		sb255.AppendByte(b'a')
+		i += 1
+	}
+	if let .Err(e) = NanoIdCustom(sb255.Build(), 8, var rng) {
+		t.Fail("255-symbol NanoID alphabet must succeed: " + e)
+	}
+
+	let sb256 = StringBuilder.New()
+	i = 0
+	for i < 256 {
+		sb256.AppendByte(b'a')
+		i += 1
+	}
+	if let .Ok(_) = NanoIdCustom(sb256.Build(), 8, var rng) {
+		t.Fail("256-symbol NanoID alphabet must fail")
+	}
+}

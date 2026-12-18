@@ -1,0 +1,483 @@
+//! Pure-Lin lexicographically sortable ULID (with monotonic generator) and URL-safe NanoID generator.
+
+import std.rand
+import std.time
+
+/// Maximum 48-bit ULID millisecond timestamp (`2^48 - 1` = `281474976710655`, year 10889 AD).
+pub const MAX_TIME_MS: U64 = 0xFFFFFFFFFFFFu64
+
+/// Canonical Crockford's Base32 encoded string length of a ULID.
+pub const ENCODED_LEN: I64 = 26
+
+/// Canonical 32-character Crockford's Base32 alphabet (`I`, `L`, `O`, `U` excluded).
+pub const CROCKFORD_ALPHABET: String = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+/// Default URL-safe 64-character NanoID alphabet (`_-0-9a-zA-Z`).
+pub const DEFAULT_ALPHABET: String = "_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/// Default NanoID string length (`21` characters, ~126 bits of entropy with `DEFAULT_ALPHABET`).
+pub const DEFAULT_SIZE: I64 = 21
+
+/// A 128-bit Universally Unique Lexicographically Sortable Identifier (ULID).
+///
+/// Binary layout (big-endian):
+/// - `bytes[0..6]`: 48-bit Unix/clock timestamp in milliseconds
+/// - `bytes[6..16]`: 80-bit randomness
+pub struct Ulid {
+	pub bytes: Array[U8, 16]
+}
+
+fun NowMillis() -> U64 {
+	let ns = time.NowNanos()
+	if ns <= 0 { return 0 as U64 }
+	(ns / 1000000) as U64 & MAX_TIME_MS
+}
+
+fun DecodeCrockfordByte(b: U8) -> I64 {
+	if b >= b'0' && b <= b'9' { return (b - b'0') as I64 }
+	let u = if b >= b'a' && b <= b'z' { (b - 32 as U8) as U8 } else { b }
+	if u >= b'A' && u <= b'H' { return 10 + (u - b'A') as I64 }
+	if u >= b'J' && u <= b'K' { return 18 + (u - b'J') as I64 }
+	if u >= b'M' && u <= b'N' { return 20 + (u - b'M') as I64 }
+	if u >= b'P' && u <= b'T' { return 22 + (u - b'P') as I64 }
+	if u >= b'V' && u <= b'Z' { return 27 + (u - b'V') as I64 }
+	-1
+}
+
+/// Returns the all-zero ULID (`00000000000000000000000000`).
+pub fun Zero() -> Ulid {
+	Ulid{ bytes: Array[U8, 16].Zero() }
+}
+
+/// Returns the maximum 128-bit ULID (`7ZZZZZZZZZZZZZZZZZZZZZZZZZ`, all 16 bytes `0xFF`).
+pub fun Max() -> Ulid {
+	var b = Array[U8, 16].Zero()
+	var i = 0
+	for i < 16 {
+		b[i] = 0xFF as U8
+		i += 1
+	}
+	Ulid{ bytes: b }
+}
+
+/// Constructs a ULID directly from a 16-byte big-endian array.
+pub fun FromBytes(bytes: Array[U8, 16]) -> Ulid {
+	var b = Array[U8, 16].Zero()
+	var i = 0
+	for i < 16 {
+		b[i] = bytes[i]
+		i += 1
+	}
+	Ulid{ bytes: b }
+}
+
+/// Generates a ULID from `unixMs` (masked to 48 bits) and 80 random bits from `rng`.
+pub fun Generate(unixMs: U64, var rng: rand.Rng) -> Ulid {
+	let ms = unixMs & MAX_TIME_MS
+	var b = Array[U8, 16].Zero()
+	b[0] = (ms >> 40 as U64 & 0xFF as U64) as U8
+	b[1] = (ms >> 32 as U64 & 0xFF as U64) as U8
+	b[2] = (ms >> 24 as U64 & 0xFF as U64) as U8
+	b[3] = (ms >> 16 as U64 & 0xFF as U64) as U8
+	b[4] = (ms >> 8 as U64 & 0xFF as U64) as U8
+	b[5] = (ms & 0xFF as U64) as U8
+
+	let r0 = rng.NextU64()
+	let r1 = rng.NextU64()
+	var i = 0
+	for i < 8 {
+		let sh = ((7 - i) * 8) as U64
+		b[6 + i] = (r0 >> sh & 0xFF as U64) as U8
+		i += 1
+	}
+	b[14] = (r1 >> 56 as U64 & 0xFF as U64) as U8
+	b[15] = (r1 >> 48 as U64 & 0xFF as U64) as U8
+	Ulid{ bytes: b }
+}
+
+/// Generates a ULID from `unixMs` and `rng`, returning an error if `unixMs` exceeds 48 bits (`> 0xFFFFFFFFFFFF`).
+pub fun FromTime(unixMs: U64, var rng: rand.Rng) -> Ulid ! String {
+	if unixMs > MAX_TIME_MS {
+		return .Err("ulid: timestamp exceeds 48-bit maximum")
+	}
+	.Ok(Generate(unixMs, var rng))
+}
+
+/// Generates a new ULID using the current system clock milliseconds and a fresh RNG.
+pub fun New() -> Ulid {
+	var rng = rand.Rng.New()
+	Generate(NowMillis(), var rng)
+}
+
+/// Parses a 26-character case-insensitive Crockford's Base32 ULID string.
+///
+/// Per the official ULID specification:
+/// - Accepts `0-9` and `A-Z` / `a-z` excluding `I`, `L`, `O`, `U`.
+/// - Rejects strings whose length is not 26 or whose first character exceeds `'7'` (128-bit overflow).
+pub fun Parse(s: String) -> Ulid ! String {
+	if s.Len() != ENCODED_LEN { return .Err("ulid: expected 26 characters") }
+	var vals = Array[U8, 26].Zero()
+	var i = 0
+	for i < 26 {
+		let v = DecodeCrockfordByte(s.ByteAt(i))
+		if v < 0 { return .Err("ulid: invalid Crockford Base32 character") }
+		vals[i] = v as U8
+		i += 1
+	}
+	if vals[0] > 7 as U8 { return .Err("ulid: value overflows 128 bits") }
+
+	var ts: U64 = 0 as U64
+	i = 0
+	for i < 10 {
+		ts = ts << 5 as U64 | vals[i] as U64
+		i += 1
+	}
+
+	var hi40: U64 = 0 as U64
+	i = 10
+	for i < 18 {
+		hi40 = hi40 << 5 as U64 | vals[i] as U64
+		i += 1
+	}
+
+	var lo40: U64 = 0 as U64
+	i = 18
+	for i < 26 {
+		lo40 = lo40 << 5 as U64 | vals[i] as U64
+		i += 1
+	}
+
+	var b = Array[U8, 16].Zero()
+	b[0] = (ts >> 40 as U64 & 0xFF as U64) as U8
+	b[1] = (ts >> 32 as U64 & 0xFF as U64) as U8
+	b[2] = (ts >> 24 as U64 & 0xFF as U64) as U8
+	b[3] = (ts >> 16 as U64 & 0xFF as U64) as U8
+	b[4] = (ts >> 8 as U64 & 0xFF as U64) as U8
+	b[5] = (ts & 0xFF as U64) as U8
+
+	b[6] = (hi40 >> 32 as U64 & 0xFF as U64) as U8
+	b[7] = (hi40 >> 24 as U64 & 0xFF as U64) as U8
+	b[8] = (hi40 >> 16 as U64 & 0xFF as U64) as U8
+	b[9] = (hi40 >> 8 as U64 & 0xFF as U64) as U8
+	b[10] = (hi40 & 0xFF as U64) as U8
+
+	b[11] = (lo40 >> 32 as U64 & 0xFF as U64) as U8
+	b[12] = (lo40 >> 24 as U64 & 0xFF as U64) as U8
+	b[13] = (lo40 >> 16 as U64 & 0xFF as U64) as U8
+	b[14] = (lo40 >> 8 as U64 & 0xFF as U64) as U8
+	b[15] = (lo40 & 0xFF as U64) as U8
+
+	.Ok(Ulid{ bytes: b })
+}
+
+/// Returns `true` if `s` is a valid 26-character ULID string within 128-bit range.
+pub fun IsValid(s: String) -> Bool {
+	match Parse(s) {
+		.Ok(_) => true
+		.Err(_) => false
+	}
+}
+
+def Ulid {
+	/// Formats this ULID as a canonical 26-character uppercase Crockford's Base32 string.
+	pub fun ToString(self) -> String {
+		let sb = StringBuilder.New()
+		let ts = self.TimestampMs()
+		var i = 0
+		for i < 10 {
+			let sh = ((9 - i) * 5) as U64
+			let idx = (ts >> sh & 31 as U64) as I64
+			sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(idx))
+			i += 1
+		}
+
+		let hi40 = self.bytes[6] as U64 << 32 as U64 | self.bytes[7] as U64 << 24 as U64 | self.bytes[8] as U64 << 16 as U64 | self.bytes[9] as U64 << 8 as U64 | self.bytes[10] as U64
+		i = 0
+		for i < 8 {
+			let sh = ((7 - i) * 5) as U64
+			let idx = (hi40 >> sh & 31 as U64) as I64
+			sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(idx))
+			i += 1
+		}
+
+		let lo40 = self.bytes[11] as U64 << 32 as U64 | self.bytes[12] as U64 << 24 as U64 | self.bytes[13] as U64 << 16 as U64 | self.bytes[14] as U64 << 8 as U64 | self.bytes[15] as U64
+		i = 0
+		for i < 8 {
+			let sh = ((7 - i) * 5) as U64
+			let idx = (lo40 >> sh & 31 as U64) as I64
+			sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(idx))
+			i += 1
+		}
+
+		sb.Build()
+	}
+
+	/// Extracts the 48-bit millisecond timestamp from `bytes[0..6]`.
+
+	pub fun TimestampMs(self) -> U64 {
+		self.bytes[0] as U64 << 40 as U64 | self.bytes[1] as U64 << 32 as U64 | self.bytes[2] as U64 << 24 as U64 | self.bytes[3] as U64 << 16 as U64 | self.bytes[4] as U64 << 8 as U64 | self.bytes[5] as U64
+	}
+
+	/// Extracts the 80-bit (10-byte) randomness component from `bytes[6..16]`.
+
+	pub fun RandomBytes(self) -> Array[U8, 10] {
+		var r = Array[U8, 10].Zero()
+		var i = 0
+		for i < 10 {
+			r[i] = self.bytes[6 + i]
+			i += 1
+		}
+		r
+	}
+
+	/// Lexicographically compares two ULIDs (`-1` if `self < other`, `0` if equal, `1` if `self > other`).
+
+	pub fun Compare(self, other: Ulid) -> I64 {
+		var i = 0
+		for i < 16 {
+			let a = self.bytes[i] as I64
+			let b = other.bytes[i] as I64
+			if a < b { return -1 }
+			if a > b { return 1 }
+			i += 1
+		}
+		0
+	}
+
+	/// Returns `true` if `self` and `other` have identical 128-bit values.
+
+	pub fun Equals(self, other: Ulid) -> Bool {
+		self.Compare(other) == 0
+	}
+
+	/// Returns `true` if all 16 bytes of this ULID are zero.
+
+	pub fun IsZero(self) -> Bool {
+		var i = 0
+		for i < 16 {
+			if self.bytes[i] != 0 as U8 { return false }
+			i += 1
+		}
+		true
+	}
+}
+
+/// Stateful monotonic ULID generator ensuring strictly increasing ULIDs even within the same millisecond.
+pub struct Monotonic {
+	rng: rand.Rng
+	lastMs: U64
+	lastBytes: Array[U8, 16]
+	hasLast: Bool
+}
+
+def Monotonic {
+	/// Creates a deterministic monotonic ULID generator seeded with `seed`.
+	pub fun New(seed: U64) -> Monotonic {
+		Monotonic{
+			rng: rand.Rng.Seed(seed)
+			lastMs: 0 as U64
+			lastBytes: Array[U8, 16].Zero()
+			hasLast: false
+		}
+	}
+
+	/// Creates a monotonic ULID generator seeded from the system clock.
+
+	pub fun Default() -> Monotonic {
+		Monotonic{
+			rng: rand.Rng.New()
+			lastMs: 0 as U64
+			lastBytes: Array[U8, 16].Zero()
+			hasLast: false
+		}
+	}
+
+	/// Creates a monotonic ULID generator initialized from a persisted `last` ULID and PRNG `seed`.
+
+	pub fun WithLast(seed: U64, last: Ulid) -> Monotonic {
+		var copied = Array[U8, 16].Zero()
+		var i = 0
+		for i < 16 {
+			copied[i] = last.bytes[i]
+			i += 1
+		}
+		Monotonic{
+			rng: rand.Rng.Seed(seed)
+			lastMs: last.TimestampMs()
+			lastBytes: copied
+			hasLast: true
+		}
+	}
+
+	/// Generates the next strictly increasing ULID at timestamp `unixMs`.
+	///
+	/// - If `unixMs > lastMs` (or on first generation), draws fresh 80-bit randomness.
+	/// - If `unixMs <= lastMs`, increments the previous 80-bit random component by 1 in big-endian,
+	///   returning `.Err("ulid: monotonic entropy overflow")` if all 80 bits are `1`.
+
+	pub fun NextAt(var self, unixMs: U64) -> Ulid ! String {
+		if unixMs > MAX_TIME_MS {
+			return .Err("ulid: timestamp exceeds 48-bit maximum")
+		}
+		if !self.hasLast || unixMs > self.lastMs {
+			let u = Generate(unixMs, var self.rng)
+			var copied = Array[U8, 16].Zero()
+			var k = 0
+			for k < 16 {
+				copied[k] = u.bytes[k]
+				k += 1
+			}
+			self.lastMs = unixMs
+			self.lastBytes = copied
+			self.hasLast = true
+			return .Ok(u)
+		}
+
+		var next = Array[U8, 16].Zero()
+		var k = 0
+		for k < 16 {
+			next[k] = self.lastBytes[k]
+			k += 1
+		}
+		var carry: I64 = 1
+		var i = 15
+		for i >= 6 && carry > 0 {
+			let sum = next[i] as I64 + carry
+			next[i] = (sum & 0xFF) as U8
+			carry = sum >> 8
+			i -= 1
+		}
+		if carry > 0 { return .Err("ulid: monotonic entropy overflow") }
+		var saved = Array[U8, 16].Zero()
+		k = 0
+		for k < 16 {
+			saved[k] = next[k]
+			k += 1
+		}
+		self.lastBytes = saved
+		.Ok(Ulid{ bytes: next })
+	}
+
+	/// Generates the next strictly increasing ULID using the current system clock milliseconds.
+
+	pub fun Next(var self) -> Ulid ! String {
+		self.NextAt(NowMillis())
+	}
+}
+
+fun IsAsciiString(s: String) -> Bool {
+	var i = 0
+	for i < s.Len() {
+		if s.ByteAt(i) >= 128 as U8 { return false }
+		i += 1
+	}
+	true
+}
+
+fun BitmaskForAlphabet(alphaLen: I64) -> I64 {
+	var mask: I64 = 1
+	for mask < alphaLen - 1 {
+		mask = mask << 1 | 1
+	}
+	mask
+}
+
+/// Generates a 21-character URL-safe NanoID using `DEFAULT_ALPHABET` and a fresh RNG.
+pub fun NanoId() -> String {
+	var rng = rand.Rng.New()
+	match NanoIdCustom(DEFAULT_ALPHABET, DEFAULT_SIZE, var rng) {
+		.Ok(s) => s
+		.Err(_) => ""
+	}
+}
+
+/// Generates a URL-safe NanoID of `size` characters using `DEFAULT_ALPHABET` and a fresh RNG.
+pub fun NanoIdWithSize(size: I64) -> String ! String {
+	var rng = rand.Rng.New()
+	NanoIdCustom(DEFAULT_ALPHABET, size, var rng)
+}
+
+/// Generates a URL-safe NanoID of `size` characters using `DEFAULT_ALPHABET` and the provided `rng`.
+pub fun NanoIdWithRng(size: I64, var rng: rand.Rng) -> String ! String {
+	NanoIdCustom(DEFAULT_ALPHABET, size, var rng)
+}
+
+/// Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using unbiased
+/// bitmask rejection sampling (`mask = (2 << floor(log2(len - 1))) - 1` for `len > 1`).
+pub fun NanoIdCustom(alphabet: String, size: I64, var rng: rand.Rng) -> String ! String {
+	if size < 0 { return .Err("ulid: NanoID size must be non-negative") }
+	if alphabet.Len() == 0 {
+		return .Err("ulid: NanoID alphabet length must be between 1 and 255")
+	}
+
+	if IsAsciiString(alphabet) {
+		let alphaLen = alphabet.Len()
+		if alphaLen < 1 || alphaLen > 255 {
+			return .Err("ulid: NanoID alphabet length must be between 1 and 255")
+		}
+		if size == 0 { return .Ok("") }
+		let sb = StringBuilder.New()
+		if alphaLen == 1 {
+			let only = alphabet.ByteAt(0)
+			var i = 0
+			for i < size {
+				sb.AppendByte(only)
+				i += 1
+			}
+			return .Ok(sb.Build())
+		}
+
+		let mask = BitmaskForAlphabet(alphaLen)
+		var generated: I64 = 0
+		for generated < size {
+			let word = rng.NextU64()
+			var byteIdx = 0
+			for byteIdx < 8 && generated < size {
+				let sh = (byteIdx * 8) as U64
+				let rnd = (word >> sh & 0xFF as U64) as I64
+				let idx = rnd & mask
+				if idx < alphaLen {
+					sb.AppendByte(alphabet.ByteAt(idx))
+					generated += 1
+				}
+				byteIdx += 1
+			}
+		}
+		return .Ok(sb.Build())
+	}
+
+	let chars = alphabet.Chars().ToList()
+	let alphaLen = chars.Len()
+	if alphaLen < 1 || alphaLen > 255 {
+		return .Err("ulid: NanoID alphabet length must be between 1 and 255")
+	}
+	if size == 0 { return .Ok("") }
+	let sb = StringBuilder.New()
+	if alphaLen == 1 {
+		let only = chars[0]
+		var i = 0
+		for i < size {
+			sb.AppendChar(only)
+			i += 1
+		}
+		return .Ok(sb.Build())
+	}
+
+	let mask = BitmaskForAlphabet(alphaLen)
+	var generated: I64 = 0
+	for generated < size {
+		let word = rng.NextU64()
+		var byteIdx = 0
+		for byteIdx < 8 && generated < size {
+			let sh = (byteIdx * 8) as U64
+			let rnd = (word >> sh & 0xFF as U64) as I64
+			let idx = rnd & mask
+			if idx < alphaLen {
+				sb.AppendChar(chars[idx])
+				generated += 1
+			}
+			byteIdx += 1
+		}
+	}
+	.Ok(sb.Build())
+}
