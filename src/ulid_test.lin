@@ -511,7 +511,7 @@ fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
 	var altDistinct = 0
 	for i < alt.Len() {
 		t.Assert(ContainsByte("012", alt.ByteAt(i)), "fallback char must belong to alphabet")
-		if i == 0 || alt.ByteAt(i) != alt.ByteAt(0) {
+		if alt.ByteAt(i) != alt.ByteAt(0) {
 			altDistinct += 1
 		}
 		i += 1
@@ -557,6 +557,7 @@ fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
 	}
 	t.Assert(hasJia || hasYi || hasBing, "unicode fallback output must use alphabet symbols")
 	t.Assert(uniHasOther, "unicode fallback must not repeat one biased symbol for a constant RNG")
+	t.Assert(hasJia && hasYi && hasBing, "unicode fallback with all-ones constant RNG should spread across the alphabet")
 
 	let uniAgain = match NanoIdCustomWith("甲乙丙", 70, () => 0xFFFFFFFFFFFFFFFF as U64) {
 		.Ok(s) => s
