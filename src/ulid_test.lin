@@ -453,6 +453,51 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 }
 
 @Test
+fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
+	// Constant all-rejected word for alphabet length 3 (mask=3, 0xFF & 3 == 3 >= 3) must not hang.
+	let calls = box (0 as I64)
+	let ascii = match NanoIdCustomWith("012", 12, () => {
+		*calls = *calls + 1
+		0xFFFFFFFFFFFFFFFF as U64
+	}) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			""
+		}
+	}
+	t.Assert(*calls <= 64 as I64, "degenerate ASCII RNG must terminate within bounded retries")
+	t.Equal(ascii, "000000000000")
+	var i = 0
+	for i < ascii.Len() {
+		t.Assert(ContainsByte("012", ascii.ByteAt(i)), "fallback ASCII NanoID char must belong to alphabet")
+		i += 1
+	}
+
+	// Same for multi-byte Unicode alphabets and sizes larger than one 8-byte word.
+	let uniCalls = box (0 as I64)
+	let uni = match NanoIdCustomWith("甲乙丙", 70, () => {
+		*uniCalls = *uniCalls + 1
+		0xFFFFFFFFFFFFFFFF as U64
+	}) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			""
+		}
+	}
+	t.Assert(*uniCalls <= 64 as I64, "degenerate Unicode RNG must terminate within bounded retries")
+	t.Equal(uni.Chars().ToList().Len(), 70)
+	var expected = StringBuilder.New()
+	i = 0
+	for i < 70 {
+		expected.AppendChar('甲')
+		i += 1
+	}
+	t.Equal(uni, expected.Build())
+}
+
+@Test
 fun TestCrockfordDecodeTableExhaustiveAndInjectableSources(t: ^testing.Test) {
 	// Verify every byte 0..255 against canonical Crockford Base32 rules
 	var b: I64 = 0
