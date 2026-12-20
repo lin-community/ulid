@@ -1,7 +1,7 @@
 [package]
 name = "ulid"
-version = "0.1.0"
-lin = ">=0.18.0"
+version = "0.1.1"
+lin = ">=0.19.1"
 entry = "src"
 description = "Pure-Lin lexicographically sortable ULID (with monotonic generator) and URL-safe NanoID generator."
 description_zh = "纯 Lin 实现的按字典序时间排序 ULID（支持单调递增生成）与 NanoID 短标识符库。"
