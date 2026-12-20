@@ -25,6 +25,8 @@ const RANDOM_BYTES_LEN: I64 = 10
 const MAX_FIRST_CHAR_VAL: U8 = 7
 const NS_PER_MS: I64 = 1000000
 const MAX_NANOID_ALPHABET_LEN: I64 = 255
+// Bounds consecutive all-rejected words from a degenerate RNG before deterministic fallback mapping.
+const MAX_NANOID_STALLED_WORDS: I64 = 64
 const CROCKFORD_INVALID: U8 = 0xFF
 
 // 128-entry ASCII lookup table for Crockford's Base32 decoding (case-insensitive; I, L, O, U invalid).
@@ -454,8 +456,10 @@ pub fun NanoIdCustomWith(alphabet: String, size: I64, nextU64: () -> U64) -> Str
 
 		let mask = BitmaskForAlphabet(alphaLen)
 		var generated: I64 = 0
+		var stalledWords: I64 = 0
 		for generated < size {
 			let word = nextU64()
+			var acceptedInWord = false
 			var byteIdx = 0
 			for byteIdx < 8 && generated < size {
 				let sh = (byteIdx * 8) as U64
@@ -464,8 +468,27 @@ pub fun NanoIdCustomWith(alphabet: String, size: I64, nextU64: () -> U64) -> Str
 				if idx < alphaLen {
 					sb.AppendByte(alphabet.ByteAt(idx))
 					generated += 1
+					acceptedInWord = true
 				}
 				byteIdx += 1
+			}
+			if acceptedInWord {
+				stalledWords = 0
+			} else {
+				stalledWords += 1
+				if stalledWords >= MAX_NANOID_STALLED_WORDS {
+					// Degenerate RNG (e.g. constant all-rejected words): deterministically map the
+					// remaining symbols so generation stays bounded and always produces valid output.
+					let remaining = size - generated
+					var j = 0
+					for j < remaining {
+						let sh = (j % 8 * 8) as U64
+						let rnd = (word >> sh & 0xFF as U64) as I64
+						sb.AppendByte(alphabet.ByteAt(rnd % alphaLen))
+						generated += 1
+						j += 1
+					}
+				}
 			}
 		}
 		return .Ok(sb.Build())
@@ -490,8 +513,10 @@ pub fun NanoIdCustomWith(alphabet: String, size: I64, nextU64: () -> U64) -> Str
 
 	let mask = BitmaskForAlphabet(alphaLen)
 	var generated: I64 = 0
+	var stalledWords: I64 = 0
 	for generated < size {
 		let word = nextU64()
+		var acceptedInWord = false
 		var byteIdx = 0
 		for byteIdx < 8 && generated < size {
 			let sh = (byteIdx * 8) as U64
@@ -500,8 +525,27 @@ pub fun NanoIdCustomWith(alphabet: String, size: I64, nextU64: () -> U64) -> Str
 			if idx < alphaLen {
 				sb.AppendChar(chars[idx])
 				generated += 1
+				acceptedInWord = true
 			}
 			byteIdx += 1
+		}
+		if acceptedInWord {
+			stalledWords = 0
+		} else {
+			stalledWords += 1
+			if stalledWords >= MAX_NANOID_STALLED_WORDS {
+				// Degenerate RNG (e.g. constant all-rejected words): deterministically map the
+				// remaining symbols so generation stays bounded and always produces valid output.
+				let remaining = size - generated
+				var j = 0
+				for j < remaining {
+					let sh = (j % 8 * 8) as U64
+					let rnd = (word >> sh & 0xFF as U64) as I64
+					sb.AppendChar(chars[rnd % alphaLen])
+					generated += 1
+					j += 1
+				}
+			}
 		}
 	}
 	.Ok(sb.Build())
