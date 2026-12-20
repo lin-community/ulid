@@ -37,8 +37,9 @@ struct DefaultRngState {
 	rng: rand.Rng
 }
 
-// Shared mutex guarding the lazily-initialized default RNG used by `New()` / `NanoId()`.
-let defaultRngMu: Mutex[DefaultRngState] = MakeDefaultRngMu()
+// ISSUE-025 workaround: keep the initializer literal so it also runs in dependency packages;
+// the RNG state itself is created lazily on first use.
+let defaultRngMu: Mutex[?DefaultRngState] = Mutex[?DefaultRngState].New(.None)
 
 /// A 128-bit Universally Unique Lexicographically Sortable Identifier (ULID).
 ///
@@ -411,6 +412,82 @@ fun BitmaskForAlphabet(alphaLen: I64) -> I64 {
 	mask
 }
 
+// SplitMix64-style avalanche mixer used only by the degenerate-RNG fallback path.
+fun Mix64(x: U64) -> U64 {
+	var z = x
+	z = (z ^ z >> 30 as U64) * 0xBF58476D1CE4E5B9 as U64
+	z = (z ^ z >> 27 as U64) * 0x94D049BB133111EB as U64
+	z ^ z >> 31 as U64
+}
+
+// Maps the top 48 bits of `word` into `[0, alphaLen)` via multiply-high.
+// For `alphaLen <= 255` the product fits in `U64`; bucket-size skew is below `2^-40`,
+// replacing the severe `byte % alphaLen` modulo bias (up to ~2x for alphabets not dividing 256).
+fun MultiplyHighIndex(word: U64, alphaLen: I64) -> I64 {
+	let top48 = word >> 16 as U64
+	let scaled = top48 * alphaLen as U64
+	(scaled >> 48 as U64) as I64
+}
+
+// Shared index generator for ASCII byte alphabets and multi-byte Unicode alphabets.
+//
+// Normal path: unbiased bitmask rejection sampling (unchanged for valid RNGs).
+// Degenerate path: after `MAX_NANOID_STALLED_WORDS` consecutive wholly-rejected words, emit the
+// remaining symbols deterministically without further RNG calls (bounded attempts, guaranteed
+// termination). The fallback mixes all stalled words with the output position, then maps the
+// mixed value via multiply-high. This avoids reusing a single rejected bitmap byte and avoids
+// modulo bias; a constant RNG is inherently deterministic (it cannot supply fresh entropy), but
+// the position mix spreads symbols instead of repeating one biased character and the mapping
+// itself does not systematically favor any alphabet index.
+fun GenerateNanoIdIndices(alphaLen: I64, size: I64, nextU64: () -> U64, emit: (I64) -> Unit) {
+	if alphaLen == 1 {
+		var i = 0
+		for i < size {
+			emit(0 as I64)
+			i += 1
+		}
+		return
+	}
+	let mask = BitmaskForAlphabet(alphaLen)
+	var generated: I64 = 0
+	var stalledWords: I64 = 0
+	var stalledMix: U64 = 0 as U64
+	for generated < size {
+		let word = nextU64()
+		var acceptedInWord = false
+		var byteIdx = 0
+		for byteIdx < 8 && generated < size {
+			let sh = (byteIdx * 8) as U64
+			let rnd = (word >> sh & 0xFF as U64) as I64
+			let idx = rnd & mask
+			if idx < alphaLen {
+				emit(idx)
+				generated += 1
+				acceptedInWord = true
+			}
+			byteIdx += 1
+		}
+		if acceptedInWord {
+			stalledWords = 0
+			stalledMix = 0 as U64
+		} else {
+			stalledWords += 1
+			stalledMix = Mix64(stalledMix ^ word)
+			if stalledWords >= MAX_NANOID_STALLED_WORDS {
+				let remaining = size - generated
+				var j = 0
+				for j < remaining {
+					let pos = (generated + 1) as U64
+					let mixed = Mix64(stalledMix + pos * 0x9E3779B97F4A7C15 as U64)
+					emit(MultiplyHighIndex(mixed, alphaLen))
+					generated += 1
+					j += 1
+				}
+			}
+		}
+	}
+}
+
 /// Generates a 21-character URL-safe NanoID using `DEFAULT_ALPHABET` and the reused default RNG.
 pub fun NanoId() -> String {
 	match NanoIdCustomWith(DEFAULT_ALPHABET, DEFAULT_SIZE, () => NextDefaultU64()) {
@@ -431,122 +508,32 @@ pub fun NanoIdWithRng(size: I64, var rng: rand.Rng) -> String ! String {
 
 /// Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using an injectable
 /// 64-bit random word source `nextU64` and unbiased bitmask rejection sampling.
+///
+/// ASCII alphabets append bytes directly; multi-byte Unicode alphabets index decoded scalar values,
+/// sharing the exact same generation/rejection/fallback core.
 pub fun NanoIdCustomWith(alphabet: String, size: I64, nextU64: () -> U64) -> String ! String {
 	if size < 0 { return .Err("ulid: NanoID size must be non-negative") }
 	if alphabet.Len() == 0 {
 		return .Err("ulid: NanoID alphabet length must be between 1 and 255")
 	}
 
-	if IsAsciiString(alphabet) {
-		let alphaLen = alphabet.Len()
-		if alphaLen < 1 || alphaLen > MAX_NANOID_ALPHABET_LEN {
-			return .Err("ulid: NanoID alphabet length must be between 1 and 255")
-		}
-		if size == 0 { return .Ok("") }
-		let sb = StringBuilder.New()
-		if alphaLen == 1 {
-			let only = alphabet.ByteAt(0)
-			var i = 0
-			for i < size {
-				sb.AppendByte(only)
-				i += 1
-			}
-			return .Ok(sb.Build())
-		}
-
-		let mask = BitmaskForAlphabet(alphaLen)
-		var generated: I64 = 0
-		var stalledWords: I64 = 0
-		for generated < size {
-			let word = nextU64()
-			var acceptedInWord = false
-			var byteIdx = 0
-			for byteIdx < 8 && generated < size {
-				let sh = (byteIdx * 8) as U64
-				let rnd = (word >> sh & 0xFF as U64) as I64
-				let idx = rnd & mask
-				if idx < alphaLen {
-					sb.AppendByte(alphabet.ByteAt(idx))
-					generated += 1
-					acceptedInWord = true
-				}
-				byteIdx += 1
-			}
-			if acceptedInWord {
-				stalledWords = 0
-			} else {
-				stalledWords += 1
-				if stalledWords >= MAX_NANOID_STALLED_WORDS {
-					// Degenerate RNG (e.g. constant all-rejected words): deterministically map the
-					// remaining symbols so generation stays bounded and always produces valid output.
-					let remaining = size - generated
-					var j = 0
-					for j < remaining {
-						let sh = (j % 8 * 8) as U64
-						let rnd = (word >> sh & 0xFF as U64) as I64
-						sb.AppendByte(alphabet.ByteAt(rnd % alphaLen))
-						generated += 1
-						j += 1
-					}
-				}
-			}
-		}
-		return .Ok(sb.Build())
+	let ascii = IsAsciiString(alphabet)
+	var chars = List[Char].New()
+	var alphaLen = alphabet.Len()
+	if !ascii {
+		chars = alphabet.Chars().ToList()
+		alphaLen = chars.Len()
 	}
-
-	let chars = alphabet.Chars().ToList()
-	let alphaLen = chars.Len()
 	if alphaLen < 1 || alphaLen > MAX_NANOID_ALPHABET_LEN {
 		return .Err("ulid: NanoID alphabet length must be between 1 and 255")
 	}
 	if size == 0 { return .Ok("") }
-	let sb = StringBuilder.New()
-	if alphaLen == 1 {
-		let only = chars[0]
-		var i = 0
-		for i < size {
-			sb.AppendChar(only)
-			i += 1
-		}
-		return .Ok(sb.Build())
-	}
 
-	let mask = BitmaskForAlphabet(alphaLen)
-	var generated: I64 = 0
-	var stalledWords: I64 = 0
-	for generated < size {
-		let word = nextU64()
-		var acceptedInWord = false
-		var byteIdx = 0
-		for byteIdx < 8 && generated < size {
-			let sh = (byteIdx * 8) as U64
-			let rnd = (word >> sh & 0xFF as U64) as I64
-			let idx = rnd & mask
-			if idx < alphaLen {
-				sb.AppendChar(chars[idx])
-				generated += 1
-				acceptedInWord = true
-			}
-			byteIdx += 1
-		}
-		if acceptedInWord {
-			stalledWords = 0
-		} else {
-			stalledWords += 1
-			if stalledWords >= MAX_NANOID_STALLED_WORDS {
-				// Degenerate RNG (e.g. constant all-rejected words): deterministically map the
-				// remaining symbols so generation stays bounded and always produces valid output.
-				let remaining = size - generated
-				var j = 0
-				for j < remaining {
-					let sh = (j % 8 * 8) as U64
-					let rnd = (word >> sh & 0xFF as U64) as I64
-					sb.AppendChar(chars[rnd % alphaLen])
-					generated += 1
-					j += 1
-				}
-			}
-		}
+	let sb = StringBuilder.New()
+	if ascii {
+		GenerateNanoIdIndices(alphaLen, size, nextU64, (idx) => { sb.AppendByte(alphabet.ByteAt(idx)) })
+	} else {
+		GenerateNanoIdIndices(alphaLen, size, nextU64, (idx) => { sb.AppendChar(chars[idx]) })
 	}
 	.Ok(sb.Build())
 }
@@ -560,18 +547,19 @@ pub fun NanoIdCustom(alphabet: String, size: I64, var rng: rand.Rng) -> String !
 	res
 }
 
-fun MakeDefaultRngMu() -> Mutex[DefaultRngState] {
-	Mutex[DefaultRngState].New(DefaultRngState{ ready: false; rng: rand.Rng.Seed(0 as U64) })
-}
-
 fun NextDefaultU64() -> U64 {
 	let out = box (0 as U64)
-	defaultRngMu.With((st) => {
-		if !(*st).ready {
-			(*st).rng = rand.Rng.New()
-			(*st).ready = true
+	defaultRngMu.With((slot) => {
+		var st = match *slot {
+			.Some(v) => v
+			.None => DefaultRngState{ ready: true; rng: rand.Rng.New() }
 		}
-		*out = (*st).rng.NextU64()
+		if !st.ready {
+			st.rng = rand.Rng.New()
+			st.ready = true
+		}
+		*out = st.rng.NextU64()
+		*slot = .Some(st)
 	})
 	*out
 }
@@ -579,13 +567,18 @@ fun NextDefaultU64() -> U64 {
 fun NextDefaultU64Pair() -> struct(U64, U64) {
 	let r0 = box (0 as U64)
 	let r1 = box (0 as U64)
-	defaultRngMu.With((st) => {
-		if !(*st).ready {
-			(*st).rng = rand.Rng.New()
-			(*st).ready = true
+	defaultRngMu.With((slot) => {
+		var st = match *slot {
+			.Some(v) => v
+			.None => DefaultRngState{ ready: true; rng: rand.Rng.New() }
 		}
-		*r0 = (*st).rng.NextU64()
-		*r1 = (*st).rng.NextU64()
+		if !st.ready {
+			st.rng = rand.Rng.New()
+			st.ready = true
+		}
+		*r0 = st.rng.NextU64()
+		*r1 = st.rng.NextU64()
+		*slot = .Some(st)
 	})
 	.(*r0, *r1)
 }
