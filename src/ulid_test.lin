@@ -20,7 +20,6 @@ fun TestCanonicalUlidVectors(t: ^testing.Test) {
 	t.Equal(z.ToString(), "00000000000000000000000000")
 
 	let zp = match Parse("00000000000000000000000000") {
-
 		.Ok(u) => u
 		.Err(e) => {
 			t.Fail(e)
@@ -37,7 +36,6 @@ fun TestCanonicalUlidVectors(t: ^testing.Test) {
 	t.Equal(m.ToString(), "7ZZZZZZZZZZZZZZZZZZZZZZZZZ")
 
 	let mp = match Parse("7zzzzzzzzzzzzzzzzzzzzzzzzz") {
-
 		.Ok(u) => u
 		.Err(e) => {
 			t.Fail(e)
@@ -60,7 +58,6 @@ fun TestCanonicalUlidVectors(t: ^testing.Test) {
 	t.Equal(specVec.ToString(), "01ARZ3NDEKTSV4RRFFQ69G5FAV")
 
 	let specLower = match Parse("01arz3ndektsv4rrffq69g5fav") {
-
 		.Ok(u) => u
 		.Err(e) => {
 			t.Fail(e)
@@ -270,7 +267,6 @@ fun TestMonotonicIncrementCarryAndOverflow(t: ^testing.Test) {
 	var overflowGen = Monotonic.WithLast(7 as U64, FromBytes(nearOverflowBytes))
 
 	let atLimit = match overflowGen.NextAt(100 as U64) {
-
 		.Ok(u) => u
 		.Err(e) => {
 			t.Fail(e)
@@ -335,7 +331,6 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 	}
 
 	let id12 = match NanoIdWithSize(12) {
-
 		.Ok(s) => s
 		.Err(e) => {
 			t.Fail(e)
@@ -376,7 +371,6 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 	t.Equal(emptyId, "")
 
 	let singleAlpha = match NanoIdCustom("Z", 6, var rng) {
-
 		.Ok(s) => s
 		.Err(e) => {
 			t.Fail(e)

@@ -35,6 +35,9 @@ struct DefaultRngState {
 	rng: rand.Rng
 }
 
+// Shared mutex guarding the lazily-initialized default RNG used by `New()` / `NanoId()`.
+let defaultRngMu: Mutex[DefaultRngState] = MakeDefaultRngMu()
+
 /// A 128-bit Universally Unique Lexicographically Sortable Identifier (ULID).
 ///
 /// Binary layout (big-endian):
@@ -542,6 +545,3 @@ fun NextDefaultU64Pair() -> struct(U64, U64) {
 	})
 	.(*r0, *r1)
 }
-
-// Placed at end of file: WORKAROUND(lin) for lin fmt shifting subsequent `///` comments after module-level `let`.
-let defaultRngMu: Mutex[DefaultRngState] = MakeDefaultRngMu()
