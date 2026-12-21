@@ -340,6 +340,34 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 
 	t.Equal(id12.Len(), 12)
 
+	let idEmpty = match NanoIdWithSize(0) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			"err"
+		}
+	}
+	t.Equal(idEmpty, "")
+
+	if let .Ok(_) = NanoIdWithSize(-1) {
+		t.Fail("NanoIdWithSize(-1) must fail")
+	}
+
+	// Multi-chunk OS CSPRNG refill (> 4096 bytes)
+	let idLarge = match NanoIdWithSize(5000) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e)
+			""
+		}
+	}
+	t.Equal(idLarge.Len(), 5000)
+	i = 0
+	for i < idLarge.Len() {
+		t.Assert(ContainsByte(DEFAULT_ALPHABET, idLarge.ByteAt(i)), "NanoIdWithSize(5000) char must belong to DEFAULT_ALPHABET")
+		i += 1
+	}
+
 	var rngA = rand.Rng.Seed(777 as U64)
 	var rngB = rand.Rng.Seed(777 as U64)
 	let detA = match NanoIdWithRng(21, var rngA) {
@@ -722,7 +750,7 @@ fun TestCrockfordDecodeTableExhaustiveAndInjectableSources(t: ^testing.Test) {
 	}
 	t.Equal(nid, "89abcdef89abcdef")
 
-	// Tight-loop New() & NanoId() uniqueness using reused default RNG
+	// Tight-loop New() & NanoId() uniqueness using OS CSPRNG
 	let seen: Set[String] = []
 	var k = 0
 	for k < 64 {
@@ -731,6 +759,73 @@ fun TestCrockfordDecodeTableExhaustiveAndInjectableSources(t: ^testing.Test) {
 		t.Assert(!seen.Has(s), "New() tight loop must produce unique ULIDs")
 		seen.Add(s)
 		k += 1
+	}
+}
+
+@Test
+fun TestNewUsesWallClockUnixEpochMillis(t: ^testing.Test) {
+	let u = New()
+	let ts = u.TimestampMs()
+	t.Assert(ts > 1700000000000 as U64, "New().TimestampMs() must reflect UTC Unix epoch ms (> 1_700_000_000_000)")
+	t.Assert(ts <= MAX_TIME_MS, "New().TimestampMs() must fit in 48 bits")
+
+	var mono = Monotonic.Default()
+	let mu = match mono.Next() {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e)
+			Zero()
+		}
+	}
+	t.Assert(mu.TimestampMs() > 1700000000000 as U64, "Monotonic.Next() must reflect UTC Unix epoch ms (> 1_700_000_000_000)")
+}
+
+@When(BuildTarget.HAS_THREADS)
+@Test
+fun TestConcurrentNewAndNanoId(t: ^testing.Test) {
+	let workers = 8
+	let perWorker = 32
+	let total = workers * perWorker
+	let ulidCh = Channel[String].New(total)
+	let nanoCh = Channel[String].New(total)
+
+	var w = 0
+	for w < workers {
+		let uCh = ulidCh
+		let nCh = nanoCh
+		_ = spawn {
+			var i = 0
+			for i < perWorker {
+				_ = uCh <- New().ToString()
+				_ = nCh <- NanoId()
+				i += 1
+			}
+		}
+		w += 1
+	}
+
+	let seenUlids: Set[String] = []
+	let seenNanos: Set[String] = []
+	var idx = 0
+	for idx < total {
+		let us = <-ulidCh ?? ""
+		t.Assert(IsValid(us), "concurrent New() must produce valid ULID")
+		let parsed = match Parse(us) {
+			.Ok(u) => u
+			.Err(e) => {
+				t.Fail(e)
+				Zero()
+			}
+		}
+		t.Assert(parsed.TimestampMs() > 1700000000000 as U64, "concurrent New() timestamp must be Unix epoch ms")
+		t.Assert(!seenUlids.Has(us), "concurrent New() must produce unique ULIDs")
+		seenUlids.Add(us)
+
+		let ns = <-nanoCh ?? ""
+		t.Equal(ns.Len(), DEFAULT_SIZE)
+		t.Assert(!seenNanos.Has(ns), "concurrent NanoId() must produce unique IDs")
+		seenNanos.Add(ns)
+		idx += 1
 	}
 }
 
