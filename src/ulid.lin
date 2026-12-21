@@ -1,5 +1,6 @@
 //! Pure-Lin lexicographically sortable ULID (with monotonic generator) and URL-safe NanoID generator.
 
+import core.atomic
 import std.rand
 import std.time
 
@@ -36,9 +37,11 @@ struct DefaultRngState {
 	rng: rand.Rng
 }
 
-// ISSUE-025 workaround: keep the initializer literal so it also runs in dependency packages;
-// the RNG state itself is created lazily on first use.
-let defaultRngMu: Mutex[?DefaultRngState] = Mutex[?DefaultRngState].New(.None)
+// WORKAROUND(lin): see LIN_ISSUES.md #ISSUE-029 / #ISSUE-025 — a module-level `Mutex[?LocalStruct]`
+// global in a dependency package gets an undersized valBuf, and a non-literal initializer does not
+// run at all. Keep the lock and cache as separate literal-initialized globals instead.
+unsafe var defaultRngLock: atomic.Bool = atomic.Bool.New(false)
+unsafe var defaultRngState: ?DefaultRngState = .None
 
 /// A 128-bit Universally Unique Lexicographically Sortable Identifier (ULID).
 ///
@@ -548,28 +551,50 @@ pub fun NanoIdCustom(alphabet: String, size: I64, var rng: rand.Rng) -> String !
 
 fun NextDefaultU64() -> U64 {
 	let out = box (0 as U64)
-	defaultRngMu.With((slot) => {
-		var st = match *slot {
-			.Some(v) => v
-			.None => DefaultRngState{ rng: rand.Rng.New() }
+	let locked = box false
+	unsafe {
+		if defaultRngLock.CompareExchange(false, true) {
+			let cur = defaultRngState
+			var st = match cur {
+				.Some(v) => v
+				.None => DefaultRngState{ rng: rand.Rng.New() }
+			}
+			*out = st.rng.NextU64()
+			defaultRngState = .Some(st)
+			defaultRngLock.Store(false)
+			*locked = true
 		}
-		*out = st.rng.NextU64()
-		*slot = .Some(st)
-	})
+	}
+	if !(*locked) {
+		// Lock contended: draw from an independent RNG instead of spinning on a cooperative lock.
+		var local = rand.Rng.New()
+		*out = local.NextU64()
+	}
 	*out
 }
 
 fun NextDefaultU64Pair() -> struct(U64, U64) {
 	let r0 = box (0 as U64)
 	let r1 = box (0 as U64)
-	defaultRngMu.With((slot) => {
-		var st = match *slot {
-			.Some(v) => v
-			.None => DefaultRngState{ rng: rand.Rng.New() }
+	let locked = box false
+	unsafe {
+		if defaultRngLock.CompareExchange(false, true) {
+			let cur = defaultRngState
+			var st = match cur {
+				.Some(v) => v
+				.None => DefaultRngState{ rng: rand.Rng.New() }
+			}
+			*r0 = st.rng.NextU64()
+			*r1 = st.rng.NextU64()
+			defaultRngState = .Some(st)
+			defaultRngLock.Store(false)
+			*locked = true
 		}
-		*r0 = st.rng.NextU64()
-		*r1 = st.rng.NextU64()
-		*slot = .Some(st)
-	})
+	}
+	if !(*locked) {
+		var local = rand.Rng.New()
+		*r0 = local.NextU64()
+		*r1 = local.NextU64()
+	}
 	.(*r0, *r1)
 }
