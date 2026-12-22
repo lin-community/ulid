@@ -1,6 +1,6 @@
 [package]
 name = "ulid"
-version = "0.1.6"
+version = "0.1.7"
 lin = ">=0.20.0"
 entry = "src"
 description = "Pure-Lin lexicographically sortable ULID (with monotonic generator) and URL-safe NanoID generator."
