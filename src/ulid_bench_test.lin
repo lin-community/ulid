@@ -1,0 +1,45 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.rand
+import std.testing
+
+@Bench
+fun BenchUlidParse(b: ^testing.Bench) {
+	b.SetBytes(26)
+	b.Iter(() => { b.Keep(Parse("01ARZ3NDEKTSV4RRFFQ69G5FAV")) })
+}
+
+@Bench
+fun BenchUlidToString(b: ^testing.Bench) {
+	let sample = match Parse("01ARZ3NDEKTSV4RRFFQ69G5FAV") {
+		.Ok(u) => u
+		.Err(_) => Zero()
+	}
+	b.SetBytes(26)
+	b.Iter(() => { b.Keep(sample.ToString()) })
+}
+
+@Bench
+fun BenchUlidGenerate(b: ^testing.Bench) {
+	let rng = box rand.Rng.FromSeed(7 as U64)
+	b.SetBytes(16)
+	b.Iter(() => { b.Keep(Generate(1700000000000 as U64, var *rng)) })
+}
+
+@Bench
+fun BenchUlidMonotonicNextAt(b: ^testing.Bench) {
+	let mono = box Monotonic.New(42 as U64)
+	let tick = box (1700000000000 as U64)
+	b.SetBytes(16)
+	b.Iter(() => {
+		*tick = *tick + 1 as U64
+		b.Keep((*mono).NextAt(*tick))
+	})
+}
+
+@Bench
+fun BenchNanoId21(b: ^testing.Bench) {
+	let rng = box rand.Rng.FromSeed(99 as U64)
+	b.SetBytes(21)
+	b.Iter(() => { b.Keep(NanoIdWithRng(DEFAULT_SIZE, var *rng)) })
+}

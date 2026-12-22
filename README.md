@@ -13,7 +13,7 @@ Pure-Lin lexicographically sortable [ULID](https://github.com/ulid/spec) (with m
 
 ```toml
 [dependencies]
-"lin-community/ulid" = "0.1.0"
+"lin-community/ulid" = "0.1.5"
 ```
 
 ```bash
@@ -69,10 +69,10 @@ pub fun Main() -> I64 {
 ## Public API
 
 - **ULID Types & Constants**: `Ulid`, `MAX_TIME_MS`, `ENCODED_LEN`, `CROCKFORD_ALPHABET`
-- **ULID Functions**: `New()`, `Generate(unixMs, var rng)`, `FromTime(unixMs, var rng)`, `FromBytes(bytes)`, `Zero()`, `Max()`, `Parse(s)`, `IsValid(s)`
+- **ULID Functions**: `New()`, `Generate(unixMs, var rng)`, `GenerateWith(unixMs, nextU64)`, `FromTime(unixMs, var rng)`, `FromEntropy(unixMs, entropy)`, `FromBytes(bytes)`, `Zero()`, `Max()`, `Parse(s)`, `IsValid(s)`
 - **ULID Methods**: `ToString()`, `TimestampMs()`, `RandomBytes()`, `Compare(other)`, `Equals(other)`, `IsZero()`
-- **Monotonic Generator**: `Monotonic.Default()`, `Monotonic.New(seed)`, `Monotonic.WithLast(seed, last)`, `mono.Next()`, `mono.NextAt(unixMs)`
-- **NanoID**: `DEFAULT_ALPHABET`, `DEFAULT_SIZE`, `NanoId()`, `NanoIdWithSize(size)`, `NanoIdWithRng(size, var rng)`, `NanoIdCustom(alphabet, size, var rng)`
+- **Monotonic Generator**: `Monotonic.Default()`, `Monotonic.New(seed)`, `Monotonic.WithRng(rng)`, `Monotonic.WithLast(seed, last)`, `Monotonic.WithLastRng(rng, last)`, `mono.Next()`, `mono.NextAt(unixMs)`
+- **NanoID**: `DEFAULT_ALPHABET`, `DEFAULT_SIZE`, `NanoId()`, `NanoIdWithSize(size)`, `NanoIdWithRng(size, var rng)`, `NanoIdCustom(alphabet, size, var rng)`, `NanoIdCustomWith(alphabet, size, nextU64)`
 
 ## License
 

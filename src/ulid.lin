@@ -1,5 +1,6 @@
 //! Pure-Lin lexicographically sortable ULID (with monotonic generator) and URL-safe NanoID generator.
 
+import core.bits
 import std.rand
 import std.time
 
@@ -227,39 +228,40 @@ pub fun IsValid(s: String) -> Bool {
 def Ulid {
 	/// Formats this ULID as a canonical 26-character uppercase Crockford's Base32 string.
 	pub fun ToString(self) -> String {
-		let sb = StringBuilder.New()
+		// Encode directly into a fixed 26-byte stack buffer (zero StringBuilder intermediate).
+		var out = Array[U8, 26].Zero()
 		let b = self.bytes
 		// 10 timestamp characters (48 bits)
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[0] >> 5 & 0x07) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[0] & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[1] >> 3 & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[1] << 2 | b[2] >> 6) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[2] >> 1 & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[2] << 4 | b[3] >> 4) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[3] << 1 | b[4] >> 7) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[4] >> 2 & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[4] << 3 | b[5] >> 5) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[5] & 0x1F) as I64))
+		out[0] = CROCKFORD_ALPHABET.ByteAt((b[0] >> 5 & 0x07) as I64)
+		out[1] = CROCKFORD_ALPHABET.ByteAt((b[0] & 0x1F) as I64)
+		out[2] = CROCKFORD_ALPHABET.ByteAt((b[1] >> 3 & 0x1F) as I64)
+		out[3] = CROCKFORD_ALPHABET.ByteAt(((b[1] << 2 | b[2] >> 6) & 0x1F) as I64)
+		out[4] = CROCKFORD_ALPHABET.ByteAt((b[2] >> 1 & 0x1F) as I64)
+		out[5] = CROCKFORD_ALPHABET.ByteAt(((b[2] << 4 | b[3] >> 4) & 0x1F) as I64)
+		out[6] = CROCKFORD_ALPHABET.ByteAt(((b[3] << 1 | b[4] >> 7) & 0x1F) as I64)
+		out[7] = CROCKFORD_ALPHABET.ByteAt((b[4] >> 2 & 0x1F) as I64)
+		out[8] = CROCKFORD_ALPHABET.ByteAt(((b[4] << 3 | b[5] >> 5) & 0x1F) as I64)
+		out[9] = CROCKFORD_ALPHABET.ByteAt((b[5] & 0x1F) as I64)
 
 		// 16 randomness characters (80 bits)
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[6] >> 3 & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[6] << 2 | b[7] >> 6) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[7] >> 1 & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[7] << 4 | b[8] >> 4) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[8] << 1 | b[9] >> 7) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[9] >> 2 & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[9] << 3 | b[10] >> 5) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[10] & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[11] >> 3 & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[11] << 2 | b[12] >> 6) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[12] >> 1 & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[12] << 4 | b[13] >> 4) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[13] << 1 | b[14] >> 7) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[14] >> 2 & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt(((b[14] << 3 | b[15] >> 5) & 0x1F) as I64))
-		sb.AppendByte(CROCKFORD_ALPHABET.ByteAt((b[15] & 0x1F) as I64))
+		out[10] = CROCKFORD_ALPHABET.ByteAt((b[6] >> 3 & 0x1F) as I64)
+		out[11] = CROCKFORD_ALPHABET.ByteAt(((b[6] << 2 | b[7] >> 6) & 0x1F) as I64)
+		out[12] = CROCKFORD_ALPHABET.ByteAt((b[7] >> 1 & 0x1F) as I64)
+		out[13] = CROCKFORD_ALPHABET.ByteAt(((b[7] << 4 | b[8] >> 4) & 0x1F) as I64)
+		out[14] = CROCKFORD_ALPHABET.ByteAt(((b[8] << 1 | b[9] >> 7) & 0x1F) as I64)
+		out[15] = CROCKFORD_ALPHABET.ByteAt((b[9] >> 2 & 0x1F) as I64)
+		out[16] = CROCKFORD_ALPHABET.ByteAt(((b[9] << 3 | b[10] >> 5) & 0x1F) as I64)
+		out[17] = CROCKFORD_ALPHABET.ByteAt((b[10] & 0x1F) as I64)
+		out[18] = CROCKFORD_ALPHABET.ByteAt((b[11] >> 3 & 0x1F) as I64)
+		out[19] = CROCKFORD_ALPHABET.ByteAt(((b[11] << 2 | b[12] >> 6) & 0x1F) as I64)
+		out[20] = CROCKFORD_ALPHABET.ByteAt((b[12] >> 1 & 0x1F) as I64)
+		out[21] = CROCKFORD_ALPHABET.ByteAt(((b[12] << 4 | b[13] >> 4) & 0x1F) as I64)
+		out[22] = CROCKFORD_ALPHABET.ByteAt(((b[13] << 1 | b[14] >> 7) & 0x1F) as I64)
+		out[23] = CROCKFORD_ALPHABET.ByteAt((b[14] >> 2 & 0x1F) as I64)
+		out[24] = CROCKFORD_ALPHABET.ByteAt(((b[14] << 3 | b[15] >> 5) & 0x1F) as I64)
+		out[25] = CROCKFORD_ALPHABET.ByteAt((b[15] & 0x1F) as I64)
 
-		sb.Build()
+		String.FromBytes(out.AsSlice())
 	}
 
 	/// Extracts the 48-bit millisecond timestamp from `bytes[0..6]`.
@@ -319,7 +321,7 @@ def Monotonic {
 	/// Creates a deterministic monotonic ULID generator seeded with `seed`.
 	pub fun New(seed: U64) -> Monotonic {
 		Monotonic{
-			rng: rand.Rng.Seed(seed)
+			rng: rand.Rng.FromSeed(seed)
 			lastMs: 0 as U64
 			lastBytes: Array[U8, 16].Zero()
 			hasLast: false
@@ -329,7 +331,7 @@ def Monotonic {
 	/// Creates a monotonic ULID generator seeded from the OS CSPRNG.
 	pub fun Default() -> Monotonic {
 		let rng = match rand.RandomU64() {
-			.Ok(seed) => rand.Rng.Seed(seed)
+			.Ok(seed) => rand.Rng.FromSeed(seed)
 			.Err(_) => rand.Rng.New()
 		}
 		Monotonic{
@@ -362,7 +364,7 @@ def Monotonic {
 
 	/// Creates a monotonic ULID generator initialized from a persisted `last` ULID and PRNG `seed`.
 	pub fun WithLast(seed: U64, last: Ulid) -> Monotonic {
-		Monotonic.WithLastRng(rand.Rng.Seed(seed), last)
+		Monotonic.WithLastRng(rand.Rng.FromSeed(seed), last)
 	}
 
 	/// Generates the next strictly increasing ULID at timestamp `unixMs`.
@@ -511,7 +513,8 @@ pub fun NanoIdWithSize(size: I64) -> String ! String {
 	let extraWord = if size % 8 != 0 { 1 } else { 0 }
 	let words = fullWords + extraWord
 	let chunkWords = if words < 512 { words } else { 512 }
-	let buf = box List[U8].New()
+	// Reuse one preallocated byte buffer across OS CSPRNG refills instead of reallocating per chunk.
+	let buf = box List[U8].WithCapacity(chunkWords * 8)
 	let pos = box (0 as I64)
 	let remWords = box words
 	let initFallback: ?rand.Rng = .None
@@ -521,9 +524,9 @@ pub fun NanoIdWithSize(size: I64) -> String ! String {
 		if p + 8 > (*buf).Len() {
 			let wantWords = if *remWords > 0 && *remWords < chunkWords { *remWords } else { chunkWords }
 			let wantBytes = wantWords * 8
-			match rand.RandomBytes(wantBytes) {
-				.Ok(bs) => {
-					*buf = bs
+			(*buf).Clear()
+			match rand.AppendRandomBytes(*buf, wantBytes) {
+				.Ok(_) => {
 					*pos = 0
 					p = 0
 					if *remWords > wantWords {
@@ -537,7 +540,10 @@ pub fun NanoIdWithSize(size: I64) -> String ! String {
 		}
 		if p + 8 <= (*buf).Len() {
 			*pos = p + 8
-			return ReadU64LE(*buf, p)
+			return match bits.ReadU64LE((*buf).AsSlice(), p) {
+				.Some(word) => word
+				.None => NextFallbackU64(fallback)
+			}
 		}
 		NextFallbackU64(fallback)
 	})
@@ -587,16 +593,6 @@ pub fun NanoIdCustom(alphabet: String, size: I64, var rng: rand.Rng) -> String !
 	let res = NanoIdCustomWith(alphabet, size, () => (*boxed).NextU64())
 	rng = *boxed
 	res
-}
-
-fun ReadU64LE(bs: List[U8], offset: I64) -> U64 {
-	var v: U64 = 0 as U64
-	var i: I64 = 0
-	for i < 8 {
-		v = v | bs[offset + i] as U64 << (i * 8) as U64
-		i += 1
-	}
-	v
 }
 
 fun NextFallbackU64(fallback: ^?rand.Rng) -> U64 {

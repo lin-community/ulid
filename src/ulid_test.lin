@@ -118,7 +118,7 @@ fun TestUlidValidationAndOverflow(t: ^testing.Test) {
 	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAu"), "letter u must be rejected")
 	t.Assert(!IsValid("01ARZ3NDEK-SV4RRFFQ69G5FAV"), "hyphen must be rejected")
 
-	var rng = rand.Rng.Seed(42 as U64)
+	var rng = rand.Rng.FromSeed(42 as U64)
 	if let .Err(e) = FromTime(MAX_TIME_MS, var rng) {
 		t.Fail("FromTime(MAX_TIME_MS) must succeed: " + e)
 	}
@@ -131,7 +131,7 @@ fun TestUlidValidationAndOverflow(t: ^testing.Test) {
 
 @Test
 fun TestChronologicalAndLexicographicalOrdering(t: ^testing.Test) {
-	var rng = rand.Rng.Seed(101 as U64)
+	var rng = rand.Rng.FromSeed(101 as U64)
 	let t0 = Generate(0 as U64, var rng)
 	let t1 = Generate(1 as U64, var rng)
 	let t2 = Generate(1469922850259 as U64, var rng)
@@ -368,8 +368,8 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 		i += 1
 	}
 
-	var rngA = rand.Rng.Seed(777 as U64)
-	var rngB = rand.Rng.Seed(777 as U64)
+	var rngA = rand.Rng.FromSeed(777 as U64)
+	var rngB = rand.Rng.FromSeed(777 as U64)
 	let detA = match NanoIdWithRng(21, var rngA) {
 		.Ok(s) => s
 		.Err(e) => {
@@ -388,7 +388,7 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 	t.Equal(detA.Len(), 21)
 
 	// Zero size and single-character alphabet
-	var rng = rand.Rng.Seed(55 as U64)
+	var rng = rand.Rng.FromSeed(55 as U64)
 	let emptyId = match NanoIdCustom("abc", 0, var rng) {
 		.Ok(s) => s
 		.Err(e) => {
@@ -715,7 +715,7 @@ fun TestCrockfordDecodeTableExhaustiveAndInjectableSources(t: ^testing.Test) {
 	}
 
 	// Monotonic.WithRng & Monotonic.WithLastRng determinism
-	var m1 = Monotonic.WithRng(rand.Rng.Seed(12345 as U64))
+	var m1 = Monotonic.WithRng(rand.Rng.FromSeed(12345 as U64))
 	var m2 = Monotonic.New(12345 as U64)
 	let u1 = match m1.NextAt(5000 as U64) {
 		.Ok(u) => u
@@ -734,7 +734,7 @@ fun TestCrockfordDecodeTableExhaustiveAndInjectableSources(t: ^testing.Test) {
 	t.Assert(u1.Equals(u2), "Monotonic.WithRng(Seed) must match Monotonic.New(Seed)")
 
 	// Max ULID overflow in Monotonic.WithLastRng
-	var atMax = Monotonic.WithLastRng(rand.Rng.Seed(1 as U64), Max())
+	var atMax = Monotonic.WithLastRng(rand.Rng.FromSeed(1 as U64), Max())
 	match atMax.NextAt(MAX_TIME_MS) {
 		.Ok(_) => t.Fail("Max() monotonic next at MAX_TIME_MS must overflow")
 		.Err(e) => t.Equal(e, "ulid: monotonic entropy overflow")
@@ -759,6 +759,58 @@ fun TestCrockfordDecodeTableExhaustiveAndInjectableSources(t: ^testing.Test) {
 		t.Assert(!seen.Has(s), "New() tight loop must produce unique ULIDs")
 		seen.Add(s)
 		k += 1
+	}
+}
+
+@Test
+fun TestParseRejectsWhitespaceAndBoundaryInputs(t: ^testing.Test) {
+	// Parse must never Trim: whitespace-padded, embedded, or NUL-bearing inputs are rejected.
+	let paddedLeading = " 1ARZ3NDEKTSV4RRFFQ69G5FAV"
+	let paddedTrailing = "01ARZ3NDEKTSV4RRFFQ69G5FAV "
+	for candidate in [paddedLeading, paddedTrailing, "01ARZ3NDEKTSV4RRFFQ69G5F V", "01ARZ3NDEKTSV4\tRRFFQ69G5FAV", "01ARZ3NDEKTSV4RRFFQ69G5FA\n", "   ", "\t", "", "01ARZ3NDEKTSV4RRFFQ69G5FA"] {
+		match Parse(candidate) {
+			.Ok(_) => t.Fail("whitespace/boundary-invalid ULID must be rejected")
+			.Err(e) => t.Assert(e.Len() > 0, "Parse rejection must carry a structured message")
+		}
+		t.Assert(!IsValid(candidate), "IsValid must reject whitespace/boundary-invalid ULID")
+	}
+
+	// Leading/trailing whitespace replacing a valid symbol (still 26 bytes) must not be trimmed or decoded.
+	if let .Ok(_) = Parse(" 1ARZ3NDEKTSV4RRFFQ69G5FAV") {
+		t.Fail("leading space must not be trimmed")
+	}
+	if let .Ok(_) = Parse("1ARZ3NDEKTSV4RRFFQ69G5FAV ") {
+		t.Fail("trailing space must not be trimmed")
+	}
+
+	// Non-ASCII UTF-8 bytes in any position must be rejected.
+	let sbUtf8 = StringBuilder.New()
+	sbUtf8.Append("000000000000000000000000")
+	sbUtf8.Append("é")
+	if let .Ok(_) = Parse(sbUtf8.Build()) {
+		t.Fail("multi-byte UTF-8 payload must be rejected")
+	}
+
+	// Embedded NUL at the final position must be rejected.
+	let sbNul = StringBuilder.New()
+	sbNul.Append("0000000000000000000000000")
+	sbNul.AppendByte(0 as U8)
+	if let .Ok(_) = Parse(sbNul.Build()) {
+		t.Fail("embedded NUL ULID must be rejected")
+	}
+
+	// Exact Parse error kinds for length vs alphabet boundaries.
+	match Parse("") {
+		.Ok(_) => t.Fail("empty string must be rejected")
+		.Err(e) => t.Equal(e, "ulid: expected 26 characters")
+	}
+	match Parse(" 1ARZ3NDEKTSV4RRFFQ69G5FAV") {
+		.Ok(_) => t.Fail("leading space must be rejected")
+		.Err(e) => t.Equal(e, "ulid: invalid Crockford Base32 character")
+	}
+	match Parse("80000000000000000000000000") {
+		.Ok(_) => t.Fail("overflow first character must be rejected")
+		.Err(e) => t.Equal(e, "ulid: value overflows 128 bits")
 	}
 }
 
@@ -827,38 +879,4 @@ fun TestConcurrentNewAndNanoId(t: ^testing.Test) {
 		seenNanos.Add(ns)
 		idx += 1
 	}
-}
-
-@Bench
-fun BenchUlidParse(b: ^testing.Bench) {
-	b.SetBytes(26)
-	b.Iter(() => { b.Keep(Parse("01ARZ3NDEKTSV4RRFFQ69G5FAV")) })
-}
-
-@Bench
-fun BenchUlidToString(b: ^testing.Bench) {
-	let sample = match Parse("01ARZ3NDEKTSV4RRFFQ69G5FAV") {
-		.Ok(u) => u
-		.Err(_) => Zero()
-	}
-	b.SetBytes(26)
-	b.Iter(() => { b.Keep(sample.ToString()) })
-}
-
-@Bench
-fun BenchUlidMonotonicNextAt(b: ^testing.Bench) {
-	let mono = box Monotonic.New(42 as U64)
-	let tick = box (1700000000000 as U64)
-	b.SetBytes(16)
-	b.Iter(() => {
-		*tick = *tick + 1 as U64
-		b.Keep((*mono).NextAt(*tick))
-	})
-}
-
-@Bench
-fun BenchNanoId21(b: ^testing.Bench) {
-	let rng = box rand.Rng.Seed(99 as U64)
-	b.SetBytes(21)
-	b.Iter(() => { b.Keep(NanoIdWithRng(DEFAULT_SIZE, var *rng)) })
 }
