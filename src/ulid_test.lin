@@ -118,7 +118,7 @@ fun TestUlidValidationAndOverflow(t: ^testing.Test) {
 	t.Assert(!IsValid("01ARZ3NDEKTSV4RRFFQ69G5FAu"), "letter u must be rejected")
 	t.Assert(!IsValid("01ARZ3NDEK-SV4RRFFQ69G5FAV"), "hyphen must be rejected")
 
-	var rng = rand.Rng.Seed(42 as U64)
+	var rng = rand.Rng.FromSeed(42 as U64)
 	if let .Err(e) = FromTime(MAX_TIME_MS, var rng) {
 		t.Fail("FromTime(MAX_TIME_MS) must succeed: " + e)
 	}
@@ -131,7 +131,7 @@ fun TestUlidValidationAndOverflow(t: ^testing.Test) {
 
 @Test
 fun TestChronologicalAndLexicographicalOrdering(t: ^testing.Test) {
-	var rng = rand.Rng.Seed(101 as U64)
+	var rng = rand.Rng.FromSeed(101 as U64)
 	let t0 = Generate(0 as U64, var rng)
 	let t1 = Generate(1 as U64, var rng)
 	let t2 = Generate(1469922850259 as U64, var rng)
@@ -368,8 +368,8 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 		i += 1
 	}
 
-	var rngA = rand.Rng.Seed(777 as U64)
-	var rngB = rand.Rng.Seed(777 as U64)
+	var rngA = rand.Rng.FromSeed(777 as U64)
+	var rngB = rand.Rng.FromSeed(777 as U64)
 	let detA = match NanoIdWithRng(21, var rngA) {
 		.Ok(s) => s
 		.Err(e) => {
@@ -388,7 +388,7 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 	t.Equal(detA.Len(), 21)
 
 	// Zero size and single-character alphabet
-	var rng = rand.Rng.Seed(55 as U64)
+	var rng = rand.Rng.FromSeed(55 as U64)
 	let emptyId = match NanoIdCustom("abc", 0, var rng) {
 		.Ok(s) => s
 		.Err(e) => {
@@ -715,7 +715,7 @@ fun TestCrockfordDecodeTableExhaustiveAndInjectableSources(t: ^testing.Test) {
 	}
 
 	// Monotonic.WithRng & Monotonic.WithLastRng determinism
-	var m1 = Monotonic.WithRng(rand.Rng.Seed(12345 as U64))
+	var m1 = Monotonic.WithRng(rand.Rng.FromSeed(12345 as U64))
 	var m2 = Monotonic.New(12345 as U64)
 	let u1 = match m1.NextAt(5000 as U64) {
 		.Ok(u) => u
@@ -734,7 +734,7 @@ fun TestCrockfordDecodeTableExhaustiveAndInjectableSources(t: ^testing.Test) {
 	t.Assert(u1.Equals(u2), "Monotonic.WithRng(Seed) must match Monotonic.New(Seed)")
 
 	// Max ULID overflow in Monotonic.WithLastRng
-	var atMax = Monotonic.WithLastRng(rand.Rng.Seed(1 as U64), Max())
+	var atMax = Monotonic.WithLastRng(rand.Rng.FromSeed(1 as U64), Max())
 	match atMax.NextAt(MAX_TIME_MS) {
 		.Ok(_) => t.Fail("Max() monotonic next at MAX_TIME_MS must overflow")
 		.Err(e) => t.Equal(e, "ulid: monotonic entropy overflow")
@@ -858,7 +858,7 @@ fun BenchUlidMonotonicNextAt(b: ^testing.Bench) {
 
 @Bench
 fun BenchNanoId21(b: ^testing.Bench) {
-	let rng = box rand.Rng.Seed(99 as U64)
+	let rng = box rand.Rng.FromSeed(99 as U64)
 	b.SetBytes(21)
 	b.Iter(() => { b.Keep(NanoIdWithRng(DEFAULT_SIZE, var *rng)) })
 }

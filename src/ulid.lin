@@ -319,7 +319,7 @@ def Monotonic {
 	/// Creates a deterministic monotonic ULID generator seeded with `seed`.
 	pub fun New(seed: U64) -> Monotonic {
 		Monotonic{
-			rng: rand.Rng.Seed(seed)
+			rng: rand.Rng.FromSeed(seed)
 			lastMs: 0 as U64
 			lastBytes: Array[U8, 16].Zero()
 			hasLast: false
@@ -329,7 +329,7 @@ def Monotonic {
 	/// Creates a monotonic ULID generator seeded from the OS CSPRNG.
 	pub fun Default() -> Monotonic {
 		let rng = match rand.RandomU64() {
-			.Ok(seed) => rand.Rng.Seed(seed)
+			.Ok(seed) => rand.Rng.FromSeed(seed)
 			.Err(_) => rand.Rng.New()
 		}
 		Monotonic{
@@ -362,7 +362,7 @@ def Monotonic {
 
 	/// Creates a monotonic ULID generator initialized from a persisted `last` ULID and PRNG `seed`.
 	pub fun WithLast(seed: U64, last: Ulid) -> Monotonic {
-		Monotonic.WithLastRng(rand.Rng.Seed(seed), last)
+		Monotonic.WithLastRng(rand.Rng.FromSeed(seed), last)
 	}
 
 	/// Generates the next strictly increasing ULID at timestamp `unixMs`.
