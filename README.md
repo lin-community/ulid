@@ -1,6 +1,6 @@
 # ulid
 
-Pure-Lin lexicographically sortable [ULID](https://github.com/ulid/spec) (with monotonic generator) and URL-safe [NanoID](https://github.com/ai/nanoid) generator for the [Lin](https://github.com/mogud/lin) programming language.
+Pure-Lin lexicographically sortable [ULID](https://github.com/ulid/spec) (with monotonic generator) and URL-safe [NanoID](https://github.com/ai/nanoid) generator for the [Lin](https://github.com/linlang-dev/lin) programming language.
 
 ## Features
 
