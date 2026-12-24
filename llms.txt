@@ -14,22 +14,42 @@
 - **Machine-Readable CLI**: `lin check --format json`, `lin build --format json`, `lin test --format json`, `lin inspect --format json`, `lin targets --format json`, `lin doc --format llms`, `lin mcp`.
 
 ## Module `src`
-Pure-Lin lexicographically sortable ULID (with monotonic generator) and URL-safe NanoID generator.
+Structured error types for ULID and NanoID operations.
+- `pub enum UlidErrorKind { InvalidInput InvalidLength InvalidCharacter Overflow EntropyExhausted }` — Classification of errors returned by ULID and NanoID operations.
+- `pub fun UlidErrorKind.Eq(self, other: UlidErrorKind) -> Bool`
+- `pub fun UlidErrorKind.ToString(self) -> String`
+- `pub struct UlidError { pub kind: UlidErrorKind pub message: String }` — Structured error returned by fallible ULID and NanoID APIs.
+- `pub fun UlidError.New(kind: UlidErrorKind, message: String) -> UlidError` — Constructs a new `UlidError` with the given classification `kind` and detail `message`.
+- `pub fun UlidError.Eq(self, other: UlidError) -> Bool`
+- `pub fun UlidError.ToString(self) -> String`
+- `pub struct Monotonic { /* private fields */ }` — Stateful monotonic ULID generator ensuring strictly increasing ULIDs even within the same millisecond.
+- `pub fun Monotonic.New(seed: U64) -> Monotonic` — Creates a deterministic monotonic ULID generator seeded with `seed`.
+- `pub fun Monotonic.Default() -> Monotonic` — Creates a monotonic ULID generator seeded from the OS CSPRNG.
+- `pub fun Monotonic.WithRng(rng: rand.Rng) -> Monotonic` — Creates a monotonic ULID generator using an injected `rand.Rng` instance.
+- `pub fun Monotonic.WithLastRng(rng: rand.Rng, last: Ulid) -> Monotonic` — Creates a monotonic ULID generator initialized from a persisted `last` ULID and an injected `rand.Rng`.
+- `pub fun Monotonic.WithLast(seed: U64, last: Ulid) -> Monotonic` — Creates a monotonic ULID generator initialized from a persisted `last` ULID and PRNG `seed`.
+- `pub fun Monotonic.NextAt(var self, unixMs: U64) -> Result[Ulid,UlidError]` — Generates the next strictly increasing ULID at timestamp `unixMs`.
+- `pub fun Monotonic.Next(var self) -> Result[Ulid,UlidError]` — Generates the next strictly increasing ULID using the current UTC wall-clock milliseconds.
+- `pub const DEFAULT_ALPHABET: String` — Default URL-safe 64-character NanoID alphabet (`_-0-9a-zA-Z`).
+- `pub const DEFAULT_SIZE: I64` — Default NanoID string length (`21` characters, ~126 bits of entropy with `DEFAULT_ALPHABET`).
+- `pub fun NanoId() -> String` — Generates a 21-character URL-safe NanoID using `DEFAULT_ALPHABET` and the OS CSPRNG.
+- `pub fun NanoIdWithSize(size: I64) -> Result[String,UlidError]` — Generates a URL-safe NanoID of `size` characters using `DEFAULT_ALPHABET` and the OS CSPRNG.
+- `pub fun NanoIdWithRng(size: I64, var rng: rand.Rng) -> Result[String,UlidError]` — Generates a URL-safe NanoID of `size` characters using `DEFAULT_ALPHABET` and the provided `rng`.
+- `pub fun NanoIdCustomWith(alphabet: String, size: I64, nextU64: Func()->U64) -> Result[String,UlidError]` — Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using an injectable
+- `pub fun NanoIdCustom(alphabet: String, size: I64, var rng: rand.Rng) -> Result[String,UlidError]` — Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using unbiased
 - `pub const MAX_TIME_MS: U64` — Maximum 48-bit ULID millisecond timestamp (`2^48 - 1` = `281474976710655`, year 10889 AD).
 - `pub const ENCODED_LEN: I64` — Canonical Crockford's Base32 encoded string length of a ULID.
 - `pub const CROCKFORD_ALPHABET: String` — Canonical 32-character Crockford's Base32 alphabet (`I`, `L`, `O`, `U` excluded).
-- `pub const DEFAULT_ALPHABET: String` — Default URL-safe 64-character NanoID alphabet (`_-0-9a-zA-Z`).
-- `pub const DEFAULT_SIZE: I64` — Default NanoID string length (`21` characters, ~126 bits of entropy with `DEFAULT_ALPHABET`).
 - `pub struct Ulid { pub bytes: Array[U8,16] }` — A 128-bit Universally Unique Lexicographically Sortable Identifier (ULID).
 - `pub fun Zero() -> Ulid` — Returns the all-zero ULID (`00000000000000000000000000`).
 - `pub fun Max() -> Ulid` — Returns the maximum 128-bit ULID (`7ZZZZZZZZZZZZZZZZZZZZZZZZZ`, all 16 bytes `0xFF`).
 - `pub fun FromBytes(bytes: Array[U8,16]) -> Ulid` — Constructs a ULID directly from a 16-byte big-endian array.
-- `pub fun FromEntropy(unixMs: U64, entropy: Array[U8,10]) -> Result[Ulid,String]` — Constructs a ULID from a 48-bit millisecond timestamp and explicit 80-bit (`10`-byte) entropy.
+- `pub fun FromEntropy(unixMs: U64, entropy: Array[U8,10]) -> Result[Ulid,UlidError]` — Constructs a ULID from a 48-bit millisecond timestamp and explicit 80-bit (`10`-byte) entropy.
 - `pub fun Generate(unixMs: U64, var rng: rand.Rng) -> Ulid` — Generates a ULID from `unixMs` (masked to 48 bits) and 80 random bits from `rng`.
-- `pub fun GenerateWith(unixMs: U64, nextU64: Func()->U64) -> Result[Ulid,String]` — Generates a ULID from `unixMs` using an injectable 64-bit random word source `nextU64`.
-- `pub fun FromTime(unixMs: U64, var rng: rand.Rng) -> Result[Ulid,String]` — Generates a ULID from `unixMs` and `rng`, returning an error if `unixMs` exceeds 48 bits (`> 0xFFFFFFFFFFFF`).
+- `pub fun GenerateWith(unixMs: U64, nextU64: Func()->U64) -> Result[Ulid,UlidError]` — Generates a ULID from `unixMs` using an injectable 64-bit random word source `nextU64`.
+- `pub fun FromTime(unixMs: U64, var rng: rand.Rng) -> Result[Ulid,UlidError]` — Generates a ULID from `unixMs` and `rng`, returning an error if `unixMs` exceeds 48 bits (`> 0xFFFFFFFFFFFF`).
 - `pub fun New() -> Ulid` — Generates a new ULID using the current UTC wall-clock milliseconds and OS CSPRNG entropy.
-- `pub fun Parse(s: String) -> Result[Ulid,String]` — Parses a 26-character case-insensitive Crockford's Base32 ULID string.
+- `pub fun Parse(s: String) -> Result[Ulid,UlidError]` — Parses a 26-character case-insensitive Crockford's Base32 ULID string.
 - `pub fun IsValid(s: String) -> Bool` — Returns `true` if `s` is a valid 26-character ULID string within 128-bit range.
 - `pub fun Ulid.ToString(self) -> String` — Formats this ULID as a canonical 26-character uppercase Crockford's Base32 string.
 - `pub fun Ulid.TimestampMs(self) -> U64` — Extracts the 48-bit millisecond timestamp from `bytes[0..6]`.
@@ -37,17 +57,4 @@ Pure-Lin lexicographically sortable ULID (with monotonic generator) and URL-safe
 - `pub fun Ulid.Compare(self, other: Ulid) -> I64` — Lexicographically compares two ULIDs (`-1` if `self < other`, `0` if equal, `1` if `self > other`).
 - `pub fun Ulid.Equals(self, other: Ulid) -> Bool` — Returns `true` if `self` and `other` have identical 128-bit values.
 - `pub fun Ulid.IsZero(self) -> Bool` — Returns `true` if all 16 bytes of this ULID are zero.
-- `pub struct Monotonic { /* private fields */ }` — Stateful monotonic ULID generator ensuring strictly increasing ULIDs even within the same millisecond.
-- `pub fun Monotonic.New(seed: U64) -> Monotonic` — Creates a deterministic monotonic ULID generator seeded with `seed`.
-- `pub fun Monotonic.Default() -> Monotonic` — Creates a monotonic ULID generator seeded from the OS CSPRNG.
-- `pub fun Monotonic.WithRng(rng: rand.Rng) -> Monotonic` — Creates a monotonic ULID generator using an injected `rand.Rng` instance.
-- `pub fun Monotonic.WithLastRng(rng: rand.Rng, last: Ulid) -> Monotonic` — Creates a monotonic ULID generator initialized from a persisted `last` ULID and an injected `rand.Rng`.
-- `pub fun Monotonic.WithLast(seed: U64, last: Ulid) -> Monotonic` — Creates a monotonic ULID generator initialized from a persisted `last` ULID and PRNG `seed`.
-- `pub fun Monotonic.NextAt(var self, unixMs: U64) -> Result[Ulid,String]` — Generates the next strictly increasing ULID at timestamp `unixMs`.
-- `pub fun Monotonic.Next(var self) -> Result[Ulid,String]` — Generates the next strictly increasing ULID using the current UTC wall-clock milliseconds.
-- `pub fun NanoId() -> String` — Generates a 21-character URL-safe NanoID using `DEFAULT_ALPHABET` and the OS CSPRNG.
-- `pub fun NanoIdWithSize(size: I64) -> Result[String,String]` — Generates a URL-safe NanoID of `size` characters using `DEFAULT_ALPHABET` and the OS CSPRNG.
-- `pub fun NanoIdWithRng(size: I64, var rng: rand.Rng) -> Result[String,String]` — Generates a URL-safe NanoID of `size` characters using `DEFAULT_ALPHABET` and the provided `rng`.
-- `pub fun NanoIdCustomWith(alphabet: String, size: I64, nextU64: Func()->U64) -> Result[String,String]` — Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using an injectable
-- `pub fun NanoIdCustom(alphabet: String, size: I64, var rng: rand.Rng) -> Result[String,String]` — Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using unbiased
 

@@ -6,14 +6,14 @@ Pure-Lin lexicographically sortable [ULID](https://github.com/ulid/spec) (with m
 
 - **Canonical 128-bit ULID**: 48-bit big-endian millisecond timestamp (`bytes[0..6]`) + 80-bit randomness (`bytes[6..16]`), encoded as a 26-character Crockford's Base32 string (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`).
 - **Case-insensitive ULID parser & validator**: `Parse` and `IsValid` accept uppercase and lowercase Crockford Base32 (`I`, `L`, `O`, `U` excluded per the ULID specification) and reject 128-bit overflow (first character `> '7'`).
-- **Monotonic ULID generator (`Monotonic`)**: strictly increasing ULIDs within the same millisecond (or across backward clock drift) via 80-bit big-endian increment, returning an error on 80-bit entropy overflow.
+- **Monotonic ULID generator (`Monotonic`)**: strictly increasing ULIDs within the same millisecond (or across backward clock drift) via 80-bit big-endian increment, returning `UlidError` (`.EntropyExhausted`) on 80-bit entropy overflow.
 - **Unbiased NanoID generator**: 21-character URL-safe IDs (`NanoId`) as well as custom sizes and custom alphabets (`1..=255` symbols, ASCII or Unicode) using bitmask rejection sampling with zero modulo bias.
 
 ## Installation
 
 ```toml
 [dependencies]
-"lin-community/ulid" = "0.1.7"
+"lin-community/ulid" = "0.2.0"
 ```
 
 ```bash
@@ -68,6 +68,7 @@ pub fun Main() -> I64 {
 
 ## Public API
 
+- **Error Types**: `UlidErrorKind` (`InvalidInput`, `InvalidLength`, `InvalidCharacter`, `Overflow`, `EntropyExhausted`), `UlidError` (`kind`, `message`, `New(kind, message)`, `Eq`, `ToString`)
 - **ULID Types & Constants**: `Ulid`, `MAX_TIME_MS`, `ENCODED_LEN`, `CROCKFORD_ALPHABET`
 - **ULID Functions**: `New()`, `Generate(unixMs, var rng)`, `GenerateWith(unixMs, nextU64)`, `FromTime(unixMs, var rng)`, `FromEntropy(unixMs, entropy)`, `FromBytes(bytes)`, `Zero()`, `Max()`, `Parse(s)`, `IsValid(s)`
 - **ULID Methods**: `ToString()`, `TimestampMs()`, `RandomBytes()`, `Compare(other)`, `Equals(other)`, `IsZero()`

@@ -1,0 +1,98 @@
+import std.rand
+
+/// Stateful monotonic ULID generator ensuring strictly increasing ULIDs even within the same millisecond.
+pub struct Monotonic {
+	rng: rand.Rng
+	lastMs: U64
+	lastBytes: Array[U8, 16]
+	hasLast: Bool
+}
+
+def Monotonic {
+	/// Creates a deterministic monotonic ULID generator seeded with `seed`.
+	pub fun New(seed: U64) -> Monotonic {
+		Monotonic{
+			rng: rand.Rng.FromSeed(seed)
+			lastMs: 0 as U64
+			lastBytes: Array[U8, 16].Zero()
+			hasLast: false
+		}
+	}
+
+	/// Creates a monotonic ULID generator seeded from the OS CSPRNG.
+	pub fun Default() -> Monotonic {
+		let rng = match rand.RandomU64() {
+			.Ok(seed) => rand.Rng.FromSeed(seed)
+			.Err(_) => rand.Rng.New()
+		}
+		Monotonic{
+			rng: rng
+			lastMs: 0 as U64
+			lastBytes: Array[U8, 16].Zero()
+			hasLast: false
+		}
+	}
+
+	/// Creates a monotonic ULID generator using an injected `rand.Rng` instance.
+	pub fun WithRng(rng: rand.Rng) -> Monotonic {
+		Monotonic{
+			rng: rng
+			lastMs: 0 as U64
+			lastBytes: Array[U8, 16].Zero()
+			hasLast: false
+		}
+	}
+
+	/// Creates a monotonic ULID generator initialized from a persisted `last` ULID and an injected `rand.Rng`.
+	pub fun WithLastRng(rng: rand.Rng, last: Ulid) -> Monotonic {
+		Monotonic{
+			rng: rng
+			lastMs: last.TimestampMs()
+			lastBytes: CopyBytes16(last.bytes)
+			hasLast: true
+		}
+	}
+
+	/// Creates a monotonic ULID generator initialized from a persisted `last` ULID and PRNG `seed`.
+	pub fun WithLast(seed: U64, last: Ulid) -> Monotonic {
+		Monotonic.WithLastRng(rand.Rng.FromSeed(seed), last)
+	}
+
+	/// Generates the next strictly increasing ULID at timestamp `unixMs`.
+	///
+	/// - If `unixMs > lastMs` (or on first generation), draws fresh 80-bit randomness.
+	/// - If `unixMs <= lastMs`, increments the previous 80-bit random component by 1 in big-endian,
+	///   returning `.Err(UlidError.New(.EntropyExhausted, "ulid: monotonic entropy overflow"))` if all 80 bits are `1`.
+	pub fun NextAt(var self, unixMs: U64) -> Ulid ! UlidError {
+		if unixMs > MAX_TIME_MS {
+			return .Err(UlidError.New(.Overflow, "ulid: timestamp exceeds 48-bit maximum"))
+		}
+		if !self.hasLast || unixMs > self.lastMs {
+			let u = Generate(unixMs, var self.rng)
+			self.lastMs = unixMs
+			self.lastBytes = CopyBytes16(u.bytes)
+			self.hasLast = true
+			return .Ok(u)
+		}
+
+		var next = CopyBytes16(self.lastBytes)
+		var carry: I64 = 1
+		var i = BYTES_LEN - 1
+		for i >= TIME_BYTES_LEN && carry > 0 {
+			let sum = next[i] as I64 + carry
+			next[i] = (sum & 0xFF) as U8
+			carry = sum >> 8
+			i -= 1
+		}
+		if carry > 0 {
+			return .Err(UlidError.New(.EntropyExhausted, "ulid: monotonic entropy overflow"))
+		}
+		self.lastBytes = CopyBytes16(next)
+		.Ok(Ulid{ bytes: next })
+	}
+
+	/// Generates the next strictly increasing ULID using the current UTC wall-clock milliseconds.
+	pub fun Next(var self) -> Ulid ! UlidError {
+		self.NextAt(NowMillis())
+	}
+}

@@ -8,7 +8,7 @@
 
 - **规范 128 位 ULID**：48 位大端序毫秒时间戳（`bytes[0..6]`）+ 80 位随机性（`bytes[6..16]`），编码为 26 字符的 Crockford Base32 字符串（`0123456789ABCDEFGHJKMNPQRSTVWXYZ`）。
 - **大小写不敏感的 ULID 解析器与校验器**：`Parse` 与 `IsValid` 接受大小写 Crockford Base32（按 ULID 规范排除 `I`、`L`、`O`、`U`）并拒绝 128 位溢出（首字符 `> '7'`）。
-- **单调 ULID 生成器（`Monotonic`）**：通过 80 位大端序递增，在同一毫秒内（或时钟回拨时）保证严格递增的 ULID，80 位熵溢出时返回错误。
+- **单调 ULID 生成器（`Monotonic`）**：通过 80 位大端序递增，在同一毫秒内（或时钟回拨时）保证严格递增的 ULID，80 位熵溢出时返回 `UlidError`（`.EntropyExhausted`）。
 - **无偏 NanoID 生成器**：使用掩码拒绝采样实现零模偏差的 21 字符 URL 安全 ID（`NanoId`），并支持自定义长度与自定义字符表（`1..=255` 个符号，ASCII 或 Unicode）。
 
 ## 安装
@@ -17,7 +17,7 @@
 
 ```toml
 [dependencies]
-"lin-community/ulid" = "*"
+"lin-community/ulid" = "0.2.0"
 ```
 
 ```bash
@@ -72,6 +72,7 @@ pub fun Main() -> I64 {
 
 ## 公开 API
 
+- **错误类型**：`UlidErrorKind`（`InvalidInput`、`InvalidLength`、`InvalidCharacter`、`Overflow`、`EntropyExhausted`）、`UlidError`（`kind`、`message`、`New(kind, message)`、`Eq`、`ToString`）
 - **ULID 类型与常量**：`Ulid`、`MAX_TIME_MS`、`ENCODED_LEN`、`CROCKFORD_ALPHABET`
 - **ULID 函数**：`New()`、`Generate(unixMs, var rng)`、`GenerateWith(unixMs, nextU64)`、`FromTime(unixMs, var rng)`、`FromEntropy(unixMs, entropy)`、`FromBytes(bytes)`、`Zero()`、`Max()`、`Parse(s)`、`IsValid(s)`
 - **ULID 方法**：`ToString()`、`TimestampMs()`、`RandomBytes()`、`Compare(other)`、`Equals(other)`、`IsZero()`

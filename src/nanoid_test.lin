@@ -1,0 +1,338 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.rand
+import std.testing
+
+@Test
+fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
+	let id = NanoId()
+	t.Equal(id.Len(), DEFAULT_SIZE)
+	var i = 0
+	for i < id.Len() {
+		t.Assert(ContainsByte(DEFAULT_ALPHABET, id.ByteAt(i)), "NanoId() char must belong to DEFAULT_ALPHABET")
+		i += 1
+	}
+
+	let id12 = match NanoIdWithSize(12) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+
+	t.Equal(id12.Len(), 12)
+
+	let idEmpty = match NanoIdWithSize(0) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			"err"
+		}
+	}
+	t.Equal(idEmpty, "")
+
+	match NanoIdWithSize(-1) {
+		.Ok(_) => t.Fail("NanoIdWithSize(-1) must fail")
+		.Err(e) => t.Assert(e.kind == .InvalidInput, "negative size must report InvalidInput kind")
+	}
+
+	// Multi-chunk OS CSPRNG refill (> 4096 bytes)
+	let idLarge = match NanoIdWithSize(5000) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Equal(idLarge.Len(), 5000)
+	i = 0
+	for i < idLarge.Len() {
+		t.Assert(ContainsByte(DEFAULT_ALPHABET, idLarge.ByteAt(i)), "NanoIdWithSize(5000) char must belong to DEFAULT_ALPHABET")
+		i += 1
+	}
+
+	var rngA = rand.Rng.FromSeed(777 as U64)
+	var rngB = rand.Rng.FromSeed(777 as U64)
+	let detA = match NanoIdWithRng(21, var rngA) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	let detB = match NanoIdWithRng(21, var rngB) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Equal(detA, detB)
+	t.Equal(detA.Len(), 21)
+
+	// Zero size and single-character alphabet
+	var rng = rand.Rng.FromSeed(55 as U64)
+	let emptyId = match NanoIdCustom("abc", 0, var rng) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			"err"
+		}
+	}
+	t.Equal(emptyId, "")
+
+	let singleAlpha = match NanoIdCustom("Z", 6, var rng) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+
+	t.Equal(singleAlpha, "ZZZZZZ")
+
+	// Non-power-of-two alphabet ("012", len=3, mask=3) uniformity & membership check
+	let tri = match NanoIdCustom("012", 900, var rng) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Equal(tri.Len(), 900)
+	var c0 = 0
+	var c1 = 0
+	var c2 = 0
+	i = 0
+	for i < tri.Len() {
+		let b = tri.ByteAt(i)
+		if b == b'0' {
+			c0 += 1
+		} else if b == b'1' {
+			c1 += 1
+		} else if b == b'2' {
+			c2 += 1
+		} else {
+			t.Fail("unexpected byte in custom NanoID output")
+		}
+		i += 1
+	}
+	t.Assert(c0 > 240 && c0 < 360, "unbiased rejection sampling for '0'")
+	t.Assert(c1 > 240 && c1 < 360, "unbiased rejection sampling for '1'")
+	t.Assert(c2 > 240 && c2 < 360, "unbiased rejection sampling for '2'")
+
+	// Unicode multi-byte alphabet
+	let uni = match NanoIdCustom("甲乙丙丁", 10, var rng) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Equal(uni.Chars().ToList().Len(), 10)
+
+	// Validation errors: negative size, empty alphabet, > 255 alphabet
+	match NanoIdCustom(DEFAULT_ALPHABET, -1, var rng) {
+		.Ok(_) => t.Fail("negative NanoID size must fail")
+		.Err(e) => t.Assert(e.kind == .InvalidInput, "negative NanoID size must report InvalidInput kind")
+	}
+	match NanoIdCustom("", 10, var rng) {
+		.Ok(_) => t.Fail("empty NanoID alphabet must fail")
+		.Err(e) => t.Assert(e.kind == .InvalidLength, "empty NanoID alphabet must report InvalidLength kind")
+	}
+	match NanoIdCustom("", 0, var rng) {
+		.Ok(_) => t.Fail("empty NanoID alphabet with size 0 must still fail")
+		.Err(e) => t.Assert(e.kind == .InvalidLength, "empty NanoID alphabet with size 0 must report InvalidLength kind")
+	}
+
+	let sb255 = StringBuilder.New()
+	i = 0
+	for i < 255 {
+		sb255.AppendByte(b'a')
+		i += 1
+	}
+	if let .Err(e) = NanoIdCustom(sb255.Build(), 8, var rng) {
+		t.Fail("255-symbol NanoID alphabet must succeed: " + e.ToString())
+	}
+
+	let sb256 = StringBuilder.New()
+	i = 0
+	for i < 256 {
+		sb256.AppendByte(b'a')
+		i += 1
+	}
+	match NanoIdCustom(sb256.Build(), 8, var rng) {
+		.Ok(_) => t.Fail("256-symbol NanoID alphabet must fail")
+		.Err(e) => t.Assert(e.kind == .InvalidLength, "256-symbol NanoID alphabet must report InvalidLength kind")
+	}
+}
+
+@Test
+fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
+	// Constant all-rejected word for alphabet length 3 (mask=3, 0xFF & 3 == 3 >= 3) must not hang.
+	let calls = box (0 as I64)
+	let ascii = match NanoIdCustomWith("012", 12, () => {
+		*calls = *calls + 1
+		0xFFFFFFFFFFFFFFFF as U64
+	}) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Assert(*calls <= 64 as I64, "degenerate ASCII RNG must terminate within bounded retries")
+	t.Equal(ascii.Len(), 12)
+	var seenMask = 0
+	var i = 0
+	for i < ascii.Len() {
+		t.Assert(ContainsByte("012", ascii.ByteAt(i)), "fallback ASCII NanoID char must belong to alphabet")
+		if ascii.ByteAt(i) == b'0' {
+			seenMask = seenMask | 1
+		} else if ascii.ByteAt(i) == b'1' {
+			seenMask = seenMask | 2
+		} else {
+			seenMask = seenMask | 4
+		}
+		i += 1
+	}
+	t.Assert(seenMask != 1 && seenMask != 2 && seenMask != 4, "fallback must not repeat one biased symbol for a constant RNG")
+
+	// Same constant source must remain deterministic.
+	let asciiAgain = match NanoIdCustomWith("012", 12, () => 0xFFFFFFFFFFFFFFFF as U64) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Equal(asciiAgain, ascii)
+
+	// Non-all-ones constant rejected words (every byte low 2 bits == 3) also terminate & vary.
+	let altCalls = box (0 as I64)
+	let alt = match NanoIdCustomWith("012", 40, () => {
+		*altCalls = *altCalls + 1
+		0x0303030303030303 as U64
+	}) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Assert(*altCalls <= 64 as I64, "constant non-all-ones degenerate word must terminate within bounded retries")
+	t.Equal(alt.Len(), 40)
+	i = 0
+	var altDistinct = 0
+	for i < alt.Len() {
+		t.Assert(ContainsByte("012", alt.ByteAt(i)), "fallback char must belong to alphabet")
+		if alt.ByteAt(i) != alt.ByteAt(0) {
+			altDistinct += 1
+		}
+		i += 1
+	}
+	t.Assert(altDistinct > 0, "non-all-ones constant degenerate word must not collapse to a single symbol")
+
+	// Same for multi-byte Unicode alphabets and sizes larger than one 8-byte word.
+	let uniCalls = box (0 as I64)
+	let uni = match NanoIdCustomWith("甲乙丙", 70, () => {
+		*uniCalls = *uniCalls + 1
+		0xFFFFFFFFFFFFFFFF as U64
+	}) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Assert(*uniCalls <= 64 as I64, "degenerate Unicode RNG must terminate within bounded retries")
+	let uniChars = uni.Chars().ToList()
+	t.Equal(uniChars.Len(), 70)
+	var first = uniChars[0]
+	var uniHasOther = false
+	var hasJia = false
+	var hasYi = false
+	var hasBing = false
+	i = 0
+	for i < uniChars.Len() {
+		let c = uniChars[i]
+		if c == '甲' {
+			hasJia = true
+		} else if c == '乙' {
+			hasYi = true
+		} else if c == '丙' {
+			hasBing = true
+		} else {
+			t.Fail("fallback Unicode NanoID char must belong to alphabet")
+		}
+		if c != first {
+			uniHasOther = true
+		}
+		i += 1
+	}
+	t.Assert(hasJia || hasYi || hasBing, "unicode fallback output must use alphabet symbols")
+	t.Assert(uniHasOther, "unicode fallback must not repeat one biased symbol for a constant RNG")
+	t.Assert(hasJia && hasYi && hasBing, "unicode fallback with all-ones constant RNG should spread across the alphabet")
+
+	let uniAgain = match NanoIdCustomWith("甲乙丙", 70, () => 0xFFFFFFFFFFFFFFFF as U64) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Equal(uniAgain, uni)
+}
+
+@Test
+fun TestNanoIdDegenerateFallbackDistribution(t: ^testing.Test) {
+	// Alphabet length 95 does not divide 256: the old `byte % alphaLen` fallback mapped every
+	// all-ones byte to one index (255 % 95 == 65). The mixed multiply-high fallback must spread
+	// symbols across the whole alphabet with near-uniform counts and no modulo bias.
+	let sb = StringBuilder.New()
+	var b = 32
+	for b < 127 {
+		sb.AppendByte(b as U8)
+		b += 1
+	}
+	let alpha = sb.Build()
+	t.Equal(alpha.Len(), 95)
+	let size = 1900
+	let calls = box (0 as I64)
+	let id = match NanoIdCustomWith(alpha, size, () => {
+		*calls = *calls + 1
+		0xFFFFFFFFFFFFFFFF as U64
+	}) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail(e.ToString())
+			""
+		}
+	}
+	t.Assert(*calls <= 64 as I64, "fallback must stop RNG calls after bounded stall window")
+	t.Equal(id.Len(), size)
+
+	var counts = Array[I64, 128].Zero()
+	var i = 0
+	for i < id.Len() {
+		let byte = id.ByteAt(i) as I64
+		t.Assert(byte >= 32 && byte < 127, "fallback char must belong to 95-symbol alphabet")
+		counts[byte] = counts[byte] + 1
+		i += 1
+	}
+	let expected = size / 95
+	var distinct = 0
+	b = 32
+	for b < 127 {
+		let c = counts[b]
+		t.Assert(c > 0, "every alphabet symbol should appear in near-uniform fallback output")
+		t.Assert(c > expected / 4, "fallback symbol count must not be starved")
+		t.Assert(c < expected * 2, "fallback symbol count must not be heavily biased")
+		if c > 0 {
+			distinct += 1
+		}
+		b += 1
+	}
+	t.Equal(distinct, 95)
+}

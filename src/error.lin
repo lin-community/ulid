@@ -1,0 +1,70 @@
+//! Structured error types for ULID and NanoID operations.
+
+/// Classification of errors returned by ULID and NanoID operations.
+pub enum UlidErrorKind {
+	InvalidInput
+	InvalidLength
+	InvalidCharacter
+	Overflow
+	EntropyExhausted
+}
+
+def UlidErrorKind: Eq, ToString {
+	pub fun Eq(self, other: UlidErrorKind) -> Bool {
+		match self {
+			.InvalidInput => match other {
+				.InvalidInput => true
+				_ => false
+			}
+			.InvalidLength => match other {
+				.InvalidLength => true
+				_ => false
+			}
+			.InvalidCharacter => match other {
+				.InvalidCharacter => true
+				_ => false
+			}
+			.Overflow => match other {
+				.Overflow => true
+				_ => false
+			}
+			.EntropyExhausted => match other {
+				.EntropyExhausted => true
+				_ => false
+			}
+		}
+	}
+
+	pub fun ToString(self) -> String {
+		match self {
+			.InvalidInput => "invalid_input"
+			.InvalidLength => "invalid_length"
+			.InvalidCharacter => "invalid_character"
+			.Overflow => "overflow"
+			.EntropyExhausted => "entropy_exhausted"
+		}
+	}
+}
+
+/// Structured error returned by fallible ULID and NanoID APIs.
+pub struct UlidError {
+	pub kind: UlidErrorKind
+	pub message: String
+}
+
+def UlidError {
+	/// Constructs a new `UlidError` with the given classification `kind` and detail `message`.
+	pub fun New(kind: UlidErrorKind, message: String) -> UlidError {
+		UlidError{ kind: kind; message: message }
+	}
+}
+
+def UlidError: Eq, ToString {
+	pub fun Eq(self, other: UlidError) -> Bool {
+		self.kind == other.kind && self.message == other.message
+	}
+
+	pub fun ToString(self) -> String {
+		self.kind.ToString() + ": " + self.message
+	}
+}

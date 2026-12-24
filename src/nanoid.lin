@@ -1,0 +1,217 @@
+import core.bits
+import std.rand
+
+/// Default URL-safe 64-character NanoID alphabet (`_-0-9a-zA-Z`).
+pub const DEFAULT_ALPHABET: String = "_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/// Default NanoID string length (`21` characters, ~126 bits of entropy with `DEFAULT_ALPHABET`).
+pub const DEFAULT_SIZE: I64 = 21
+
+const MAX_NANOID_ALPHABET_LEN: I64 = 255
+// Bounds consecutive all-rejected words from a degenerate RNG before deterministic fallback mapping.
+const MAX_NANOID_STALLED_WORDS: I64 = 64
+
+fun IsAsciiString(s: String) -> Bool {
+	var i = 0
+	for i < s.Len() {
+		if s.ByteAt(i) >= 128 as U8 { return false }
+		i += 1
+	}
+	true
+}
+
+fun BitmaskForAlphabet(alphaLen: I64) -> I64 {
+	var mask: I64 = 1
+	for mask < alphaLen - 1 {
+		mask = mask << 1 | 1
+	}
+	mask
+}
+
+// SplitMix64-style avalanche mixer used only by the degenerate-RNG fallback path.
+fun Mix64(x: U64) -> U64 {
+	var z = x
+	z = (z ^ z >> 30 as U64) * 0xBF58476D1CE4E5B9 as U64
+	z = (z ^ z >> 27 as U64) * 0x94D049BB133111EB as U64
+	z ^ z >> 31 as U64
+}
+
+// Maps the top 48 bits of `word` into `[0, alphaLen)` via multiply-high.
+// For `alphaLen <= 255` the product fits in `U64`; bucket-size skew is below `2^-40`,
+// replacing the severe `byte % alphaLen` modulo bias (up to ~2x for alphabets not dividing 256).
+fun MultiplyHighIndex(word: U64, alphaLen: I64) -> I64 {
+	let top48 = word >> 16 as U64
+	let scaled = top48 * alphaLen as U64
+	(scaled >> 48 as U64) as I64
+}
+
+// Shared index generator for ASCII byte alphabets and multi-byte Unicode alphabets.
+//
+// Normal path: unbiased bitmask rejection sampling (unchanged for valid RNGs).
+// Degenerate path: after `MAX_NANOID_STALLED_WORDS` consecutive wholly-rejected words, emit the
+// remaining symbols deterministically without further RNG calls (bounded attempts, guaranteed
+// termination). The fallback mixes all stalled words with the output position, then maps the
+// mixed value via multiply-high. This avoids reusing a single rejected bitmap byte and avoids
+// modulo bias; a constant RNG is inherently deterministic (it cannot supply fresh entropy), but
+// the position mix spreads symbols instead of repeating one biased character and the mapping
+// itself does not systematically favor any alphabet index.
+fun GenerateNanoIdIndices(alphaLen: I64, size: I64, nextU64: () -> U64, emit: (I64) -> Unit) {
+	if alphaLen == 1 {
+		var i = 0
+		for i < size {
+			emit(0 as I64)
+			i += 1
+		}
+		return
+	}
+	let mask = BitmaskForAlphabet(alphaLen)
+	var generated: I64 = 0
+	var stalledWords: I64 = 0
+	var stalledMix: U64 = 0 as U64
+	for generated < size {
+		let word = nextU64()
+		var acceptedInWord = false
+		var byteIdx = 0
+		for byteIdx < 8 && generated < size {
+			let sh = (byteIdx * 8) as U64
+			let rnd = (word >> sh & 0xFF as U64) as I64
+			let idx = rnd & mask
+			if idx < alphaLen {
+				emit(idx)
+				generated += 1
+				acceptedInWord = true
+			}
+			byteIdx += 1
+		}
+		if acceptedInWord {
+			stalledWords = 0
+			stalledMix = 0 as U64
+		} else {
+			stalledWords += 1
+			stalledMix = Mix64(stalledMix ^ word)
+			if stalledWords >= MAX_NANOID_STALLED_WORDS {
+				let remaining = size - generated
+				var j = 0
+				for j < remaining {
+					let pos = (generated + 1) as U64
+					let mixed = Mix64(stalledMix + pos * 0x9E3779B97F4A7C15 as U64)
+					emit(MultiplyHighIndex(mixed, alphaLen))
+					generated += 1
+					j += 1
+				}
+			}
+		}
+	}
+}
+
+/// Generates a 21-character URL-safe NanoID using `DEFAULT_ALPHABET` and the OS CSPRNG.
+pub fun NanoId() -> String {
+	match NanoIdWithSize(DEFAULT_SIZE) {
+		.Ok(s) => s
+		.Err(_) => ""
+	}
+}
+
+/// Generates a URL-safe NanoID of `size` characters using `DEFAULT_ALPHABET` and the OS CSPRNG.
+pub fun NanoIdWithSize(size: I64) -> String ! UlidError {
+	if size < 0 {
+		return .Err(UlidError.New(.InvalidInput, "ulid: NanoID size must be non-negative"))
+	}
+	if size == 0 { return .Ok("") }
+	let fullWords = size / 8
+	let extraWord = if size % 8 != 0 { 1 } else { 0 }
+	let words = fullWords + extraWord
+	let chunkWords = if words < 512 { words } else { 512 }
+	// Reuse one preallocated byte buffer across OS CSPRNG refills instead of reallocating per chunk.
+	let buf = box List[U8].WithCapacity(chunkWords * 8)
+	let pos = box (0 as I64)
+	let remWords = box words
+	let initFallback: ?rand.Rng = .None
+	let fallback = box initFallback
+	NanoIdCustomWith(DEFAULT_ALPHABET, size, () => {
+		var p = *pos
+		if p + 8 > (*buf).Len() {
+			let wantWords = if *remWords > 0 && *remWords < chunkWords { *remWords } else { chunkWords }
+			let wantBytes = wantWords * 8
+			(*buf).Clear()
+			match rand.AppendRandomBytes(*buf, wantBytes) {
+				.Ok(_) => {
+					*pos = 0
+					p = 0
+					if *remWords > wantWords {
+						*remWords = *remWords - wantWords
+					} else {
+						*remWords = 0
+					}
+				}
+				.Err(_) => return NextFallbackU64(fallback)
+			}
+		}
+		if p + 8 <= (*buf).Len() {
+			*pos = p + 8
+			return match bits.ReadU64LE((*buf).AsSlice(), p) {
+				.Some(word) => word
+				.None => NextFallbackU64(fallback)
+			}
+		}
+		NextFallbackU64(fallback)
+	})
+}
+
+/// Generates a URL-safe NanoID of `size` characters using `DEFAULT_ALPHABET` and the provided `rng`.
+pub fun NanoIdWithRng(size: I64, var rng: rand.Rng) -> String ! UlidError {
+	NanoIdCustom(DEFAULT_ALPHABET, size, var rng)
+}
+
+/// Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using an injectable
+/// 64-bit random word source `nextU64` and unbiased bitmask rejection sampling.
+///
+/// ASCII alphabets append bytes directly; multi-byte Unicode alphabets index decoded scalar values,
+/// sharing the exact same generation/rejection/fallback core.
+pub fun NanoIdCustomWith(alphabet: String, size: I64, nextU64: () -> U64) -> String ! UlidError {
+	if size < 0 {
+		return .Err(UlidError.New(.InvalidInput, "ulid: NanoID size must be non-negative"))
+	}
+	if alphabet.Len() == 0 {
+		return .Err(UlidError.New(.InvalidLength, "ulid: NanoID alphabet length must be between 1 and 255"))
+	}
+
+	let ascii = IsAsciiString(alphabet)
+	var chars = List[Char].New()
+	var alphaLen = alphabet.Len()
+	if !ascii {
+		chars = alphabet.Chars().ToList()
+		alphaLen = chars.Len()
+	}
+	if alphaLen < 1 || alphaLen > MAX_NANOID_ALPHABET_LEN {
+		return .Err(UlidError.New(.InvalidLength, "ulid: NanoID alphabet length must be between 1 and 255"))
+	}
+	if size == 0 { return .Ok("") }
+
+	let sb = StringBuilder.New()
+	if ascii {
+		GenerateNanoIdIndices(alphaLen, size, nextU64, (idx) => { sb.AppendByte(alphabet.ByteAt(idx)) })
+	} else {
+		GenerateNanoIdIndices(alphaLen, size, nextU64, (idx) => { sb.AppendChar(chars[idx]) })
+	}
+	.Ok(sb.Build())
+}
+
+/// Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using unbiased
+/// bitmask rejection sampling (`mask = (2 << floor(log2(len - 1))) - 1` for `len > 1`).
+pub fun NanoIdCustom(alphabet: String, size: I64, var rng: rand.Rng) -> String ! UlidError {
+	let boxed = box rng
+	let res = NanoIdCustomWith(alphabet, size, () => (*boxed).NextU64())
+	rng = *boxed
+	res
+}
+
+fun NextFallbackU64(fallback: ^?rand.Rng) -> U64 {
+	var r = match *fallback {
+		.Some(existing) => existing
+		.None => rand.Rng.New()
+	}
+	let v = r.NextU64()
+	*fallback = .Some(r)
+	v
+}
