@@ -20,7 +20,16 @@ const MAX_FIRST_CHAR_VAL: U8 = 7
 const CROCKFORD_INVALID: U8 = 0xFF
 
 // 128-entry ASCII lookup table for Crockford's Base32 decoding (case-insensitive; I, L, O, U invalid).
-const CROCKFORD_DECODE_TABLE: Slice[U8] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0xFF, 0x12, 0x13, 0xFF, 0x14, 0x15, 0xFF, 0x16, 0x17, 0x18, 0x19, 0x1A, 0xFF, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0xFF, 0x12, 0x13, 0xFF, 0x14, 0x15, 0xFF, 0x16, 0x17, 0x18, 0x19, 0x1A, 0xFF, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+const CROCKFORD_DECODE_TABLE: Slice[U8] = [
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0xFF, 0x12, 0x13, 0xFF, 0x14, 0x15, 0xFF,
+	0x16, 0x17, 0x18, 0x19, 0x1A, 0xFF, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0xFF, 0x12, 0x13, 0xFF, 0x14, 0x15, 0xFF,
+	0x16, 0x17, 0x18, 0x19, 0x1A, 0xFF, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+]
 
 /// A 128-bit Universally Unique Lexicographically Sortable Identifier (ULID).
 ///
@@ -33,14 +42,20 @@ pub struct Ulid {
 
 fun NowMillis() -> U64 {
 	let ms = time.SystemTime.Now().UnixMillis()
-	if ms <= 0 { return 0 as U64 }
-	ms as U64 & MAX_TIME_MS
+	if ms <= 0 {
+		return 0 as U64
+	}
+	(ms as U64) & MAX_TIME_MS
 }
 
 fun DecodeCrockfordByte(b: U8) -> I64 {
-	if b >= 128 as U8 { return -1 }
+	if b >= 128 as U8 {
+		return -1
+	}
 	let v = CROCKFORD_DECODE_TABLE[b as I64]
-	if v == CROCKFORD_INVALID { return -1 }
+	if v == CROCKFORD_INVALID {
+		return -1
+	}
 	v as I64
 }
 
@@ -55,25 +70,25 @@ fun CopyBytes16(src: Array[U8, 16]) -> Array[U8, 16] {
 }
 
 fun WriteTimestampMs(var b: Array[U8, 16], ms: U64) {
-	b[0] = (ms >> 40 as U64 & 0xFF as U64) as U8
-	b[1] = (ms >> 32 as U64 & 0xFF as U64) as U8
-	b[2] = (ms >> 24 as U64 & 0xFF as U64) as U8
-	b[3] = (ms >> 16 as U64 & 0xFF as U64) as U8
-	b[4] = (ms >> 8 as U64 & 0xFF as U64) as U8
-	b[5] = (ms & 0xFF as U64) as U8
+	b[0] = ((ms >> (40 as U64)) & (0xFF as U64)) as U8
+	b[1] = ((ms >> (32 as U64)) & (0xFF as U64)) as U8
+	b[2] = ((ms >> (24 as U64)) & (0xFF as U64)) as U8
+	b[3] = ((ms >> (16 as U64)) & (0xFF as U64)) as U8
+	b[4] = ((ms >> (8 as U64)) & (0xFF as U64)) as U8
+	b[5] = (ms & (0xFF as U64)) as U8
 }
 
 fun WriteRandomWords(var b: Array[U8, 16], r0: U64, r1: U64) {
-	b[6] = (r0 >> 56 as U64 & 0xFF as U64) as U8
-	b[7] = (r0 >> 48 as U64 & 0xFF as U64) as U8
-	b[8] = (r0 >> 40 as U64 & 0xFF as U64) as U8
-	b[9] = (r0 >> 32 as U64 & 0xFF as U64) as U8
-	b[10] = (r0 >> 24 as U64 & 0xFF as U64) as U8
-	b[11] = (r0 >> 16 as U64 & 0xFF as U64) as U8
-	b[12] = (r0 >> 8 as U64 & 0xFF as U64) as U8
-	b[13] = (r0 & 0xFF as U64) as U8
-	b[14] = (r1 >> 56 as U64 & 0xFF as U64) as U8
-	b[15] = (r1 >> 48 as U64 & 0xFF as U64) as U8
+	b[6] = ((r0 >> (56 as U64)) & (0xFF as U64)) as U8
+	b[7] = ((r0 >> (48 as U64)) & (0xFF as U64)) as U8
+	b[8] = ((r0 >> (40 as U64)) & (0xFF as U64)) as U8
+	b[9] = ((r0 >> (32 as U64)) & (0xFF as U64)) as U8
+	b[10] = ((r0 >> (24 as U64)) & (0xFF as U64)) as U8
+	b[11] = ((r0 >> (16 as U64)) & (0xFF as U64)) as U8
+	b[12] = ((r0 >> (8 as U64)) & (0xFF as U64)) as U8
+	b[13] = (r0 & (0xFF as U64)) as U8
+	b[14] = ((r1 >> (56 as U64)) & (0xFF as U64)) as U8
+	b[15] = ((r1 >> (48 as U64)) & (0xFF as U64)) as U8
 }
 
 /// Returns the all-zero ULID (`00000000000000000000000000`).
@@ -146,7 +161,7 @@ pub fun FromTime(unixMs: U64, var rng: rand.Rng) -> Ulid ! UlidError {
 pub fun New() -> Ulid {
 	var b = Array[U8, 16].Zero()
 	WriteTimestampMs(var b, NowMillis())
-	match rand.RandomBytes(RANDOM_BYTES_LEN) {
+	match rand.Bytes(RANDOM_BYTES_LEN) {
 		.Ok(rb) => {
 			if rb.Len() >= RANDOM_BYTES_LEN {
 				var i = 0
@@ -189,24 +204,24 @@ pub fun Parse(s: String) -> Ulid ! UlidError {
 
 	var b = Array[U8, 16].Zero()
 	// 48-bit timestamp: 10 Base32 symbols (50 bits, top 2 bits guaranteed 0) -> 6 bytes
-	b[0] = (vals[0] << 5 | vals[1]) as U8
-	b[1] = (vals[2] << 3 | vals[3] >> 2) as U8
-	b[2] = (vals[3] << 6 | vals[4] << 1 | vals[5] >> 4) as U8
-	b[3] = (vals[5] << 4 | vals[6] >> 1) as U8
-	b[4] = (vals[6] << 7 | vals[7] << 2 | vals[8] >> 3) as U8
-	b[5] = (vals[8] << 5 | vals[9]) as U8
+	b[0] = ((vals[0] << 5) | vals[1]) as U8
+	b[1] = ((vals[2] << 3) | (vals[3] >> 2)) as U8
+	b[2] = ((vals[3] << 6) | (vals[4] << 1) | (vals[5] >> 4)) as U8
+	b[3] = ((vals[5] << 4) | (vals[6] >> 1)) as U8
+	b[4] = ((vals[6] << 7) | (vals[7] << 2) | (vals[8] >> 3)) as U8
+	b[5] = ((vals[8] << 5) | vals[9]) as U8
 
 	// 80-bit randomness: 16 Base32 symbols -> 10 bytes
-	b[6] = (vals[10] << 3 | vals[11] >> 2) as U8
-	b[7] = (vals[11] << 6 | vals[12] << 1 | vals[13] >> 4) as U8
-	b[8] = (vals[13] << 4 | vals[14] >> 1) as U8
-	b[9] = (vals[14] << 7 | vals[15] << 2 | vals[16] >> 3) as U8
-	b[10] = (vals[16] << 5 | vals[17]) as U8
-	b[11] = (vals[18] << 3 | vals[19] >> 2) as U8
-	b[12] = (vals[19] << 6 | vals[20] << 1 | vals[21] >> 4) as U8
-	b[13] = (vals[21] << 4 | vals[22] >> 1) as U8
-	b[14] = (vals[22] << 7 | vals[23] << 2 | vals[24] >> 3) as U8
-	b[15] = (vals[24] << 5 | vals[25]) as U8
+	b[6] = ((vals[10] << 3) | (vals[11] >> 2)) as U8
+	b[7] = ((vals[11] << 6) | (vals[12] << 1) | (vals[13] >> 4)) as U8
+	b[8] = ((vals[13] << 4) | (vals[14] >> 1)) as U8
+	b[9] = ((vals[14] << 7) | (vals[15] << 2) | (vals[16] >> 3)) as U8
+	b[10] = ((vals[16] << 5) | vals[17]) as U8
+	b[11] = ((vals[18] << 3) | (vals[19] >> 2)) as U8
+	b[12] = ((vals[19] << 6) | (vals[20] << 1) | (vals[21] >> 4)) as U8
+	b[13] = ((vals[21] << 4) | (vals[22] >> 1)) as U8
+	b[14] = ((vals[22] << 7) | (vals[23] << 2) | (vals[24] >> 3)) as U8
+	b[15] = ((vals[24] << 5) | vals[25]) as U8
 
 	.Ok(Ulid{ bytes: b })
 }
@@ -226,33 +241,33 @@ def Ulid {
 		var out = Array[U8, 26].Zero()
 		let b = self.bytes
 		// 10 timestamp characters (48 bits)
-		out[0] = CROCKFORD_ALPHABET.ByteAt((b[0] >> 5 & 0x07) as I64)
+		out[0] = CROCKFORD_ALPHABET.ByteAt(((b[0] >> 5) & 0x07) as I64)
 		out[1] = CROCKFORD_ALPHABET.ByteAt((b[0] & 0x1F) as I64)
-		out[2] = CROCKFORD_ALPHABET.ByteAt((b[1] >> 3 & 0x1F) as I64)
-		out[3] = CROCKFORD_ALPHABET.ByteAt(((b[1] << 2 | b[2] >> 6) & 0x1F) as I64)
-		out[4] = CROCKFORD_ALPHABET.ByteAt((b[2] >> 1 & 0x1F) as I64)
-		out[5] = CROCKFORD_ALPHABET.ByteAt(((b[2] << 4 | b[3] >> 4) & 0x1F) as I64)
-		out[6] = CROCKFORD_ALPHABET.ByteAt(((b[3] << 1 | b[4] >> 7) & 0x1F) as I64)
-		out[7] = CROCKFORD_ALPHABET.ByteAt((b[4] >> 2 & 0x1F) as I64)
-		out[8] = CROCKFORD_ALPHABET.ByteAt(((b[4] << 3 | b[5] >> 5) & 0x1F) as I64)
+		out[2] = CROCKFORD_ALPHABET.ByteAt(((b[1] >> 3) & 0x1F) as I64)
+		out[3] = CROCKFORD_ALPHABET.ByteAt((((b[1] << 2) | (b[2] >> 6)) & 0x1F) as I64)
+		out[4] = CROCKFORD_ALPHABET.ByteAt(((b[2] >> 1) & 0x1F) as I64)
+		out[5] = CROCKFORD_ALPHABET.ByteAt((((b[2] << 4) | (b[3] >> 4)) & 0x1F) as I64)
+		out[6] = CROCKFORD_ALPHABET.ByteAt((((b[3] << 1) | (b[4] >> 7)) & 0x1F) as I64)
+		out[7] = CROCKFORD_ALPHABET.ByteAt(((b[4] >> 2) & 0x1F) as I64)
+		out[8] = CROCKFORD_ALPHABET.ByteAt((((b[4] << 3) | (b[5] >> 5)) & 0x1F) as I64)
 		out[9] = CROCKFORD_ALPHABET.ByteAt((b[5] & 0x1F) as I64)
 
 		// 16 randomness characters (80 bits)
-		out[10] = CROCKFORD_ALPHABET.ByteAt((b[6] >> 3 & 0x1F) as I64)
-		out[11] = CROCKFORD_ALPHABET.ByteAt(((b[6] << 2 | b[7] >> 6) & 0x1F) as I64)
-		out[12] = CROCKFORD_ALPHABET.ByteAt((b[7] >> 1 & 0x1F) as I64)
-		out[13] = CROCKFORD_ALPHABET.ByteAt(((b[7] << 4 | b[8] >> 4) & 0x1F) as I64)
-		out[14] = CROCKFORD_ALPHABET.ByteAt(((b[8] << 1 | b[9] >> 7) & 0x1F) as I64)
-		out[15] = CROCKFORD_ALPHABET.ByteAt((b[9] >> 2 & 0x1F) as I64)
-		out[16] = CROCKFORD_ALPHABET.ByteAt(((b[9] << 3 | b[10] >> 5) & 0x1F) as I64)
+		out[10] = CROCKFORD_ALPHABET.ByteAt(((b[6] >> 3) & 0x1F) as I64)
+		out[11] = CROCKFORD_ALPHABET.ByteAt((((b[6] << 2) | (b[7] >> 6)) & 0x1F) as I64)
+		out[12] = CROCKFORD_ALPHABET.ByteAt(((b[7] >> 1) & 0x1F) as I64)
+		out[13] = CROCKFORD_ALPHABET.ByteAt((((b[7] << 4) | (b[8] >> 4)) & 0x1F) as I64)
+		out[14] = CROCKFORD_ALPHABET.ByteAt((((b[8] << 1) | (b[9] >> 7)) & 0x1F) as I64)
+		out[15] = CROCKFORD_ALPHABET.ByteAt(((b[9] >> 2) & 0x1F) as I64)
+		out[16] = CROCKFORD_ALPHABET.ByteAt((((b[9] << 3) | (b[10] >> 5)) & 0x1F) as I64)
 		out[17] = CROCKFORD_ALPHABET.ByteAt((b[10] & 0x1F) as I64)
-		out[18] = CROCKFORD_ALPHABET.ByteAt((b[11] >> 3 & 0x1F) as I64)
-		out[19] = CROCKFORD_ALPHABET.ByteAt(((b[11] << 2 | b[12] >> 6) & 0x1F) as I64)
-		out[20] = CROCKFORD_ALPHABET.ByteAt((b[12] >> 1 & 0x1F) as I64)
-		out[21] = CROCKFORD_ALPHABET.ByteAt(((b[12] << 4 | b[13] >> 4) & 0x1F) as I64)
-		out[22] = CROCKFORD_ALPHABET.ByteAt(((b[13] << 1 | b[14] >> 7) & 0x1F) as I64)
-		out[23] = CROCKFORD_ALPHABET.ByteAt((b[14] >> 2 & 0x1F) as I64)
-		out[24] = CROCKFORD_ALPHABET.ByteAt(((b[14] << 3 | b[15] >> 5) & 0x1F) as I64)
+		out[18] = CROCKFORD_ALPHABET.ByteAt(((b[11] >> 3) & 0x1F) as I64)
+		out[19] = CROCKFORD_ALPHABET.ByteAt((((b[11] << 2) | (b[12] >> 6)) & 0x1F) as I64)
+		out[20] = CROCKFORD_ALPHABET.ByteAt(((b[12] >> 1) & 0x1F) as I64)
+		out[21] = CROCKFORD_ALPHABET.ByteAt((((b[12] << 4) | (b[13] >> 4)) & 0x1F) as I64)
+		out[22] = CROCKFORD_ALPHABET.ByteAt((((b[13] << 1) | (b[14] >> 7)) & 0x1F) as I64)
+		out[23] = CROCKFORD_ALPHABET.ByteAt(((b[14] >> 2) & 0x1F) as I64)
+		out[24] = CROCKFORD_ALPHABET.ByteAt((((b[14] << 3) | (b[15] >> 5)) & 0x1F) as I64)
 		out[25] = CROCKFORD_ALPHABET.ByteAt((b[15] & 0x1F) as I64)
 
 		String.FromBytes(out.AsSlice())
@@ -260,7 +275,9 @@ def Ulid {
 
 	/// Extracts the 48-bit millisecond timestamp from `bytes[0..6]`.
 	pub fun TimestampMs(self) -> U64 {
-		self.bytes[0] as U64 << 40 as U64 | self.bytes[1] as U64 << 32 as U64 | self.bytes[2] as U64 << 24 as U64 | self.bytes[3] as U64 << 16 as U64 | self.bytes[4] as U64 << 8 as U64 | self.bytes[5] as U64
+		((self.bytes[0] as U64) << (40 as U64)) | ((self.bytes[1] as U64) << (32 as U64)) |
+			((self.bytes[2] as U64) << (24 as U64)) | ((self.bytes[3] as U64) << (16 as U64)) |
+			((self.bytes[4] as U64) << (8 as U64)) | (self.bytes[5] as U64)
 	}
 
 	/// Extracts the 80-bit (10-byte) randomness component from `bytes[6..16]`.
@@ -280,8 +297,12 @@ def Ulid {
 		for i < BYTES_LEN {
 			let a = self.bytes[i] as I64
 			let b = other.bytes[i] as I64
-			if a < b { return -1 }
-			if a > b { return 1 }
+			if a < b {
+				return -1
+			}
+			if a > b {
+				return 1
+			}
 			i += 1
 		}
 		0
@@ -296,7 +317,9 @@ def Ulid {
 	pub fun IsZero(self) -> Bool {
 		var i = 0
 		for i < BYTES_LEN {
-			if self.bytes[i] != 0 as U8 { return false }
+			if self.bytes[i] != 0 as U8 {
+				return false
+			}
 			i += 1
 		}
 		true

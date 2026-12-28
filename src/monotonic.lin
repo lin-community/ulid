@@ -21,7 +21,7 @@ def Monotonic {
 
 	/// Creates a monotonic ULID generator seeded from the OS CSPRNG.
 	pub fun Default() -> Monotonic {
-		let rng = match rand.RandomU64() {
+		let rng = match rand.U64() {
 			.Ok(seed) => rand.Rng.FromSeed(seed)
 			.Err(_) => rand.Rng.New()
 		}

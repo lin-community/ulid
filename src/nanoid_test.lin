@@ -48,7 +48,10 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 	t.Equal(idLarge.Len(), 5000)
 	i = 0
 	for i < idLarge.Len() {
-		t.Assert(ContainsByte(DEFAULT_ALPHABET, idLarge.ByteAt(i)), "NanoIdWithSize(5000) char must belong to DEFAULT_ALPHABET")
+		t.Assert(
+			ContainsByte(DEFAULT_ALPHABET, idLarge.ByteAt(i)),
+			"NanoIdWithSize(5000) char must belong to DEFAULT_ALPHABET",
+		)
 		i += 1
 	}
 
@@ -143,7 +146,10 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 	}
 	match NanoIdCustom("", 0, var rng) {
 		.Ok(_) => t.Fail("empty NanoID alphabet with size 0 must still fail")
-		.Err(e) => t.Assert(e.kind == .InvalidLength, "empty NanoID alphabet with size 0 must report InvalidLength kind")
+		.Err(e) => t.Assert(
+			e.kind == .InvalidLength,
+			"empty NanoID alphabet with size 0 must report InvalidLength kind",
+		)
 	}
 
 	let sb255 = StringBuilder.New()
@@ -172,7 +178,7 @@ fun TestNanoIdDefaultCustomAndUnbiasedSampling(t: ^testing.Test) {
 fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
 	// Constant all-rejected word for alphabet length 3 (mask=3, 0xFF & 3 == 3 >= 3) must not hang.
 	let calls = box (0 as I64)
-	let ascii = match NanoIdCustomWith("012", 12, () => {
+	let ascii = match NanoIdCustomWith("012", 12, => {
 		*calls = *calls + 1
 		0xFFFFFFFFFFFFFFFF as U64
 	}) {
@@ -197,10 +203,13 @@ fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
 		}
 		i += 1
 	}
-	t.Assert(seenMask != 1 && seenMask != 2 && seenMask != 4, "fallback must not repeat one biased symbol for a constant RNG")
+	t.Assert(
+		seenMask != 1 && seenMask != 2 && seenMask != 4,
+		"fallback must not repeat one biased symbol for a constant RNG",
+	)
 
 	// Same constant source must remain deterministic.
-	let asciiAgain = match NanoIdCustomWith("012", 12, () => 0xFFFFFFFFFFFFFFFF as U64) {
+	let asciiAgain = match NanoIdCustomWith("012", 12, => 0xFFFFFFFFFFFFFFFF as U64) {
 		.Ok(s) => s
 		.Err(e) => {
 			t.Fail(e.ToString())
@@ -211,7 +220,7 @@ fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
 
 	// Non-all-ones constant rejected words (every byte low 2 bits == 3) also terminate & vary.
 	let altCalls = box (0 as I64)
-	let alt = match NanoIdCustomWith("012", 40, () => {
+	let alt = match NanoIdCustomWith("012", 40, => {
 		*altCalls = *altCalls + 1
 		0x0303030303030303 as U64
 	}) {
@@ -236,7 +245,7 @@ fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
 
 	// Same for multi-byte Unicode alphabets and sizes larger than one 8-byte word.
 	let uniCalls = box (0 as I64)
-	let uni = match NanoIdCustomWith("甲乙丙", 70, () => {
+	let uni = match NanoIdCustomWith("甲乙丙", 70, => {
 		*uniCalls = *uniCalls + 1
 		0xFFFFFFFFFFFFFFFF as U64
 	}) {
@@ -249,7 +258,7 @@ fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
 	t.Assert(*uniCalls <= 64 as I64, "degenerate Unicode RNG must terminate within bounded retries")
 	let uniChars = uni.Chars().ToList()
 	t.Equal(uniChars.Len(), 70)
-	var first = uniChars[0]
+	let first = uniChars[0]
 	var uniHasOther = false
 	var hasJia = false
 	var hasYi = false
@@ -273,9 +282,12 @@ fun TestNanoIdDegenerateRngTerminates(t: ^testing.Test) {
 	}
 	t.Assert(hasJia || hasYi || hasBing, "unicode fallback output must use alphabet symbols")
 	t.Assert(uniHasOther, "unicode fallback must not repeat one biased symbol for a constant RNG")
-	t.Assert(hasJia && hasYi && hasBing, "unicode fallback with all-ones constant RNG should spread across the alphabet")
+	t.Assert(
+		hasJia && hasYi && hasBing,
+		"unicode fallback with all-ones constant RNG should spread across the alphabet",
+	)
 
-	let uniAgain = match NanoIdCustomWith("甲乙丙", 70, () => 0xFFFFFFFFFFFFFFFF as U64) {
+	let uniAgain = match NanoIdCustomWith("甲乙丙", 70, => 0xFFFFFFFFFFFFFFFF as U64) {
 		.Ok(s) => s
 		.Err(e) => {
 			t.Fail(e.ToString())
@@ -300,7 +312,7 @@ fun TestNanoIdDegenerateFallbackDistribution(t: ^testing.Test) {
 	t.Equal(alpha.Len(), 95)
 	let size = 1900
 	let calls = box (0 as I64)
-	let id = match NanoIdCustomWith(alpha, size, () => {
+	let id = match NanoIdCustomWith(alpha, size, => {
 		*calls = *calls + 1
 		0xFFFFFFFFFFFFFFFF as U64
 	}) {
