@@ -48,6 +48,7 @@ fun NowMillis() -> U64 {
 	(ms as U64) & MAX_TIME_MS
 }
 
+@NoGC
 fun DecodeCrockfordByte(b: U8) -> I64 {
 	if b >= 128 as U8 {
 		return -1
@@ -59,6 +60,7 @@ fun DecodeCrockfordByte(b: U8) -> I64 {
 	v as I64
 }
 
+@NoGC
 fun CopyBytes16(src: Array[U8, 16]) -> Array[U8, 16] {
 	var dst = Array[U8, 16].Zero()
 	var i = 0
@@ -92,11 +94,13 @@ fun WriteRandomWords(var b: Array[U8, 16], r0: U64, r1: U64) {
 }
 
 /// Returns the all-zero ULID (`00000000000000000000000000`).
+@NoGC
 pub fun Zero() -> Ulid {
 	Ulid{ bytes: Array[U8, 16].Zero() }
 }
 
 /// Returns the maximum 128-bit ULID (`7ZZZZZZZZZZZZZZZZZZZZZZZZZ`, all 16 bytes `0xFF`).
+@NoGC
 pub fun Max() -> Ulid {
 	var b = Array[U8, 16].Zero()
 	var i = 0
@@ -108,6 +112,7 @@ pub fun Max() -> Ulid {
 }
 
 /// Constructs a ULID directly from a 16-byte big-endian array.
+@NoGC
 pub fun FromBytes(bytes: Array[U8, 16]) -> Ulid {
 	Ulid{ bytes: CopyBytes16(bytes) }
 }
@@ -274,6 +279,7 @@ def Ulid {
 	}
 
 	/// Extracts the 48-bit millisecond timestamp from `bytes[0..6]`.
+	@NoGC
 	pub fun TimestampMs(self) -> U64 {
 		((self.bytes[0] as U64) << (40 as U64)) | ((self.bytes[1] as U64) << (32 as U64)) |
 			((self.bytes[2] as U64) << (24 as U64)) | ((self.bytes[3] as U64) << (16 as U64)) |
@@ -281,6 +287,7 @@ def Ulid {
 	}
 
 	/// Extracts the 80-bit (10-byte) randomness component from `bytes[6..16]`.
+	@NoGC
 	pub fun RandomBytes(self) -> Array[U8, 10] {
 		var r = Array[U8, 10].Zero()
 		var i = 0
@@ -292,6 +299,7 @@ def Ulid {
 	}
 
 	/// Lexicographically compares two ULIDs (`-1` if `self < other`, `0` if equal, `1` if `self > other`).
+	@NoGC
 	pub fun Compare(self, other: Ulid) -> I64 {
 		var i = 0
 		for i < BYTES_LEN {
@@ -309,11 +317,13 @@ def Ulid {
 	}
 
 	/// Returns `true` if `self` and `other` have identical 128-bit values.
+	@NoGC
 	pub fun Equals(self, other: Ulid) -> Bool {
 		self.Compare(other) == 0
 	}
 
 	/// Returns `true` if all 16 bytes of this ULID are zero.
+	@NoGC
 	pub fun IsZero(self) -> Bool {
 		var i = 0
 		for i < BYTES_LEN {

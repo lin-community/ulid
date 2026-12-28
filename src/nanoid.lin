@@ -11,6 +11,7 @@ const MAX_NANOID_ALPHABET_LEN: I64 = 255
 // Bounds consecutive all-rejected words from a degenerate RNG before deterministic fallback mapping.
 const MAX_NANOID_STALLED_WORDS: I64 = 64
 
+@NoGC
 fun IsAsciiString(s: String) -> Bool {
 	var i = 0
 	for i < s.Len() {
@@ -22,6 +23,7 @@ fun IsAsciiString(s: String) -> Bool {
 	true
 }
 
+@NoGC
 fun BitmaskForAlphabet(alphaLen: I64) -> I64 {
 	var mask: I64 = 1
 	for mask < alphaLen - 1 {
@@ -31,6 +33,7 @@ fun BitmaskForAlphabet(alphaLen: I64) -> I64 {
 }
 
 // SplitMix64-style avalanche mixer used only by the degenerate-RNG fallback path.
+@NoGC
 fun Mix64(x: U64) -> U64 {
 	var z = x
 	z = (z ^ (z >> (30 as U64))) * 0xBF58476D1CE4E5B9 as U64
@@ -41,6 +44,7 @@ fun Mix64(x: U64) -> U64 {
 // Maps the top 48 bits of `word` into `[0, alphaLen)` via multiply-high.
 // For `alphaLen <= 255` the product fits in `U64`; bucket-size skew is below `2^-40`,
 // replacing the severe `byte % alphaLen` modulo bias (up to ~2x for alphabets not dividing 256).
+@NoGC
 fun MultiplyHighIndex(word: U64, alphaLen: I64) -> I64 {
 	let top48 = word >> (16 as U64)
 	let scaled = top48 * alphaLen as U64
