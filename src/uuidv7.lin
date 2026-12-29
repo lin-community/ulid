@@ -1,0 +1,164 @@
+//! Lossless 128-bit UUID and RFC 9562 UUIDv7 conversion helpers for `Ulid`.
+//!
+//! Bit-budget note:
+//! - Both ULID and UUID are 128-bit big-endian identifiers whose first 6 bytes (`bytes[0..6]`)
+//!   encode a 48-bit Unix millisecond timestamp.
+//! - Arbitrary ULIDs carry 80 random bits (`bytes[6..16]`), whereas RFC 9562 UUIDv7 reserves
+//!   6 fixed header bits (`version = 0b0111` at `bytes[6] >> 4`, `variant = 0b10` at
+//!   `bytes[8] >> 6`), leaving 74 random bits.
+//! - Use `ToUuidBytes` / `ToUuidString` / `FromUuidBytes` / `FromUuidString` for an exact
+//!   128-bit lossless mapping over **all** `2^128` ULID values.
+//! - Use `ToUuidV7Bytes` / `ToUuidV7String` / `FromUuidV7Bytes` / `FromUuidV7String` (or
+//!   `ToUuidV7Checked` / `GenerateUuidV7`) for strict RFC 9562 UUIDv7 interoperability
+//!   preserving the 48-bit timestamp and all 74 random bits (including monotonic low bytes).
+
+import std.rand
+
+const HEX_LOWER: String = "0123456789abcdef"
+const UUID_STR_LEN: I64 = 36
+
+@NoGC
+fun HexNibble(b: U8) -> I64 {
+	if b >= b'0' && b <= b'9' {
+		return (b - b'0') as I64
+	}
+	if b >= b'a' && b <= b'f' {
+		return (b - b'a' + 10u8) as I64
+	}
+	if b >= b'A' && b <= b'F' {
+		return (b - b'A' + 10u8) as I64
+	}
+	-1
+}
+
+fun FormatUuidLower(b: Array[U8, 16]) -> String {
+	var out = Array[U8, 36].Zero()
+	var o = 0
+	var i = 0
+	for i < BYTES_LEN {
+		if i == 4 || i == 6 || i == 8 || i == 10 {
+			out[o] = b'-'
+			o += 1
+		}
+		out[o] = HEX_LOWER.ByteAt(((b[i] >> 4) & 0x0F) as I64)
+		out[o + 1] = HEX_LOWER.ByteAt((b[i] & 0x0F) as I64)
+		o += 2
+		i += 1
+	}
+	String.FromBytes(out.AsSlice())
+}
+
+fun ParseUuidBytes(s: String) -> Array[U8, 16] ! UlidError {
+	if s.Len() != UUID_STR_LEN {
+		return .Err(UlidError.New(.InvalidLength, "ulid: expected 36-character canonical UUID string"))
+	}
+	if s.ByteAt(8) != b'-' || s.ByteAt(13) != b'-' || s.ByteAt(18) != b'-' || s.ByteAt(23) != b'-' {
+		return .Err(UlidError.New(.InvalidCharacter, "ulid: invalid UUID hyphen positions"))
+	}
+	var out = Array[U8, 16].Zero()
+	var pos = 0
+	var bi = 0
+	for bi < BYTES_LEN {
+		if pos == 8 || pos == 13 || pos == 18 || pos == 23 {
+			pos += 1
+		}
+		let hi = HexNibble(s.ByteAt(pos))
+		let lo = HexNibble(s.ByteAt(pos + 1))
+		if hi < 0 || lo < 0 {
+			return .Err(UlidError.New(.InvalidCharacter, "ulid: invalid hex digit in UUID string"))
+		}
+		out[bi] = ((hi << 4) | lo) as U8
+		pos += 2
+		bi += 1
+	}
+	.Ok(out)
+}
+
+@NoGC
+fun HasUuidV7Bits(b: Array[U8, 16]) -> Bool {
+	(b[6] & 0xF0u8) == 0x70u8 && (b[8] & 0xC0u8) == 0x80u8
+}
+
+/// Constructs a ULID losslessly from any raw 16-byte big-endian UUID.
+@NoGC
+pub fun FromUuidBytes(bytes: Array[U8, 16]) -> Ulid {
+	FromBytes(bytes)
+}
+
+/// Parses a canonical 36-character hyphenated UUID string (case-insensitive) losslessly into a `Ulid`.
+pub fun FromUuidString(s: String) -> Ulid ! UlidError {
+	let b = try ParseUuidBytes(s)
+	.Ok(Ulid{ bytes: b })
+}
+
+/// Constructs a ULID losslessly from a 16-byte RFC 9562 UUIDv7, validating version `7` and variant `10xx`.
+pub fun FromUuidV7Bytes(bytes: Array[U8, 16]) -> Ulid ! UlidError {
+	if !HasUuidV7Bits(bytes) {
+		return .Err(UlidError.New(.InvalidInput, "ulid: bytes are not a valid RFC 9562 UUIDv7 (version 7, variant 10xx)"))
+	}
+	.Ok(FromBytes(bytes))
+}
+
+/// Parses a canonical 36-character RFC 9562 UUIDv7 string losslessly into a `Ulid`.
+pub fun FromUuidV7String(s: String) -> Ulid ! UlidError {
+	let b = try ParseUuidBytes(s)
+	FromUuidV7Bytes(b)
+}
+
+/// Generates a ULID whose random payload already conforms to RFC 9562 UUIDv7 version/variant bits,
+/// guaranteeing lossless bidirectional `Ulid <-> UUIDv7` round-trips.
+pub fun GenerateUuidV7(unixMs: U64, var rng: rand.Rng) -> Ulid ! UlidError {
+	if unixMs > MAX_TIME_MS {
+		return .Err(UlidError.New(.Overflow, "ulid: timestamp exceeds 48-bit maximum"))
+	}
+	var b = Array[U8, 16].Zero()
+	WriteTimestampMs(var b, unixMs)
+	WriteRandomWords(var b, rng.NextU64(), rng.NextU64())
+	b[6] = 0x70u8 | (b[6] & 0x0Fu8)
+	b[8] = 0x80u8 | (b[8] & 0x3Fu8)
+	.Ok(Ulid{ bytes: b })
+}
+
+def Ulid {
+	/// Returns the exact 16-byte raw UUID representation (lossless for all 2^128 ULIDs).
+	@NoGC
+	pub fun ToUuidBytes(self) -> Array[U8, 16] {
+		CopyBytes16(self.bytes)
+	}
+
+	/// Formats this ULID as a canonical lowercase 36-character UUID string (lossless 128-bit mapping).
+	pub fun ToUuidString(self) -> String {
+		FormatUuidLower(self.bytes)
+	}
+
+	/// Returns `true` if this ULID already carries RFC 9562 UUIDv7 header bits (`version=7`, `variant=10xx`).
+	@NoGC
+	pub fun IsUuidV7(self) -> Bool {
+		HasUuidV7Bits(self.bytes)
+	}
+
+	/// Converts this ULID to an RFC 9562 UUIDv7 byte array by preserving the 48-bit timestamp
+	/// and 74 random bits while setting `version=7` (`bytes[6]` high nibble) and `variant=10xx`
+	/// (`bytes[8]` top 2 bits). Preserves monotonicity of the trailing 56 bits.
+	@NoGC
+	pub fun ToUuidV7Bytes(self) -> Array[U8, 16] {
+		var out = CopyBytes16(self.bytes)
+		out[6] = 0x70u8 | (out[6] & 0x0Fu8)
+		out[8] = 0x80u8 | (out[8] & 0x3Fu8)
+		out
+	}
+
+	/// Returns the 16-byte RFC 9562 UUIDv7 only if this ULID already has `version=7` and `variant=10xx`
+	/// (strictly lossless check).
+	pub fun ToUuidV7Checked(self) -> Array[U8, 16] ! UlidError {
+		if !HasUuidV7Bits(self.bytes) {
+			return .Err(UlidError.New(.InvalidInput, "ulid: random bits would be altered to form RFC 9562 UUIDv7"))
+		}
+		.Ok(CopyBytes16(self.bytes))
+	}
+
+	/// Formats this ULID as a canonical lowercase RFC 9562 UUIDv7 string.
+	pub fun ToUuidV7String(self) -> String {
+		FormatUuidLower(self.ToUuidV7Bytes())
+	}
+}

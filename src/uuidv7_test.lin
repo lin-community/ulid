@@ -1,0 +1,156 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.rand
+import std.testing
+
+fun AsciiUpper(s: String) -> String {
+	let sb = StringBuilder.WithCapacity(s.Len())
+	var i = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if b >= b'a' && b <= b'z' {
+			sb.AppendByte((b - 32u8) as U8)
+		} else {
+			sb.AppendByte(b)
+		}
+		i += 1
+	}
+	sb.Build()
+}
+
+@Test
+fun TestRawUuidLosslessRoundTrip(t: ^testing.Test) {
+	let u = match Parse("01ARZ3NDEKTSV4RRFFQ69G5FAV") {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.ToString())
+			Zero()
+		}
+	}
+	let rawBytes = u.ToUuidBytes()
+	let uuidStr = u.ToUuidString()
+	t.Equal(uuidStr.Len(), 36)
+	let backBytes = FromUuidBytes(rawBytes)
+	t.Assert(u.Equals(backBytes), "raw UUID bytes round-trip must be 100% lossless")
+	let backStr = match FromUuidString(uuidStr) {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.ToString())
+			Zero()
+		}
+	}
+	t.Assert(u.Equals(backStr), "raw UUID string round-trip must be 100% lossless")
+	let backUpper = match FromUuidString(AsciiUpper(uuidStr)) {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.ToString())
+			Zero()
+		}
+	}
+	t.Assert(u.Equals(backUpper), "uppercase UUID string must decode identically")
+
+	// Max ULID (all 0xFF) also round-trips losslessly
+	let m = Max()
+	t.Equal(m.ToUuidString(), "ffffffff-ffff-ffff-ffff-ffffffffffff")
+	match FromUuidString(m.ToUuidString()) {
+		.Ok(v) => t.Assert(v.Equals(m), "Max ULID raw UUID round-trip")
+		.Err(e) => t.Fail(e.ToString())
+	}
+
+	// Reject malformed UUID strings
+	for bad in [
+		"",
+		"not-a-uuid",
+		"018f0000-0000-7000-8000-00000000000",
+		"018f0000_0000-7000-8000-000000000000",
+		"018f0000-0000-7000-8000-00000000000g",
+	] {
+		match FromUuidString(bad) {
+			.Ok(_) => t.Fail("expected rejection for malformed UUID: " + bad)
+			.Err(_) => {}
+		}
+	}
+}
+
+@Test
+fun TestRfc9562UuidV7ConversionAndValidation(t: ^testing.Test) {
+	// Known RFC 9562 UUIDv7 vector
+	let v7Str = "017f22e2-79b0-7cc3-98c4-dc0c0c07398f"
+	let u = match FromUuidV7String(v7Str) {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.ToString())
+			Zero()
+		}
+	}
+	t.Assert(u.IsUuidV7(), "parsed UUIDv7 must report IsUuidV7()==true")
+	t.Equal(u.ToUuidV7String(), v7Str)
+	t.Equal(u.TimestampMs(), 1645557742000 as U64)
+	match u.ToUuidV7Checked() {
+		.Ok(b) => match FromUuidV7Bytes(b) {
+			.Ok(u2) => t.Assert(u2.Equals(u), "UUIDv7 checked round-trip must be lossless")
+			.Err(e) => t.Fail(e.ToString())
+		}
+		.Err(e) => t.Fail(e.ToString())
+	}
+
+	// ULID string round-trip preserves exact UUIDv7 bits
+	let ulidStr = u.ToString()
+	let reparsed = match Parse(ulidStr) {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.ToString())
+			Zero()
+		}
+	}
+	t.Equal(reparsed.ToUuidV7String(), v7Str)
+
+	// Reject non-v7 version (e.g. v4) and non-RFC-4122/9562 variant
+	for badV7 in [
+		"550e8400-e29b-41d4-a716-446655440000",
+		"017f22e2-79b0-7cc3-48c4-dc0c0c07398f",
+		"017f22e2-79b0-7cc3-c8c4-dc0c0c07398f",
+	] {
+		match FromUuidV7String(badV7) {
+			.Ok(_) => t.Fail("expected rejection for non-UUIDv7: " + badV7)
+			.Err(e) => t.Assert(e.kind == .InvalidInput, "must report InvalidInput")
+		}
+	}
+
+	// GenerateUuidV7 produces strictly lossless UUIDv7-compatible ULIDs
+	var rng = rand.Rng.FromSeed(777 as U64)
+	let g = match GenerateUuidV7(1700000000123 as U64, var rng) {
+		.Ok(v) => v
+		.Err(e) => {
+			t.Fail(e.ToString())
+			Zero()
+		}
+	}
+	t.Assert(g.IsUuidV7(), "GenerateUuidV7 must set version=7 and variant=10xx")
+	t.Equal(g.TimestampMs(), 1700000000123 as U64)
+	match g.ToUuidV7Checked() {
+		.Ok(gb) => match FromUuidV7Bytes(gb) {
+			.Ok(g2) => t.Assert(g2.Equals(g), "GenerateUuidV7 round-trip must be lossless")
+			.Err(e) => t.Fail(e.ToString())
+		}
+		.Err(e) => t.Fail(e.ToString())
+	}
+
+	// Overflow timestamp rejected
+	match GenerateUuidV7(MAX_TIME_MS + 1 as U64, var rng) {
+		.Ok(_) => t.Fail("GenerateUuidV7 must reject timestamp > MAX_TIME_MS")
+		.Err(e) => t.Assert(e.kind == .Overflow, "must report Overflow")
+	}
+
+	// Arbitrary ULID with non-v7 header bits fails ToUuidV7Checked, succeeds with lossy-header ToUuidV7String
+	let maxU = Max()
+	t.Assert(!maxU.IsUuidV7(), "Max ULID does not have UUIDv7 header bits")
+	match maxU.ToUuidV7Checked() {
+		.Ok(_) => t.Fail("Max ULID must fail strict ToUuidV7Checked")
+		.Err(e) => t.Assert(e.kind == .InvalidInput, "must report InvalidInput")
+	}
+	let coerced = maxU.ToUuidV7Bytes()
+	t.Equal(coerced[6] & 0xF0u8, 0x70u8)
+	t.Equal(coerced[8] & 0xC0u8, 0x80u8)
+	t.Equal(maxU.TimestampMs(), FromBytes(coerced).TimestampMs())
+}
