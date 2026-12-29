@@ -14,7 +14,9 @@
 
 import std.rand
 
-const HEX_LOWER: String = "0123456789abcdef"
+const HEX_LOWER_BYTES: Slice[U8] = [
+	b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9', b'a', b'b', b'c', b'd', b'e', b'f',
+]
 const UUID_STR_LEN: I64 = 36
 
 @NoGC
@@ -32,19 +34,45 @@ fun HexNibble(b: U8) -> I64 {
 }
 
 fun FormatUuidLower(b: Array[U8, 16]) -> String {
-	var out = Array[U8, 36].Zero()
-	var o = 0
-	var i = 0
-	for i < BYTES_LEN {
-		if i == 4 || i == 6 || i == 8 || i == 10 {
-			out[o] = b'-'
-			o += 1
-		}
-		out[o] = HEX_LOWER.ByteAt(((b[i] >> 4) & 0x0F) as I64)
-		out[o + 1] = HEX_LOWER.ByteAt((b[i] & 0x0F) as I64)
-		o += 2
-		i += 1
-	}
+	let h = HEX_LOWER_BYTES
+	let out: Array[U8, 36] = [
+		h[((b[0] >> 4) & 0x0Fu8) as I64],
+		h[(b[0] & 0x0Fu8) as I64],
+		h[((b[1] >> 4) & 0x0Fu8) as I64],
+		h[(b[1] & 0x0Fu8) as I64],
+		h[((b[2] >> 4) & 0x0Fu8) as I64],
+		h[(b[2] & 0x0Fu8) as I64],
+		h[((b[3] >> 4) & 0x0Fu8) as I64],
+		h[(b[3] & 0x0Fu8) as I64],
+		b'-',
+		h[((b[4] >> 4) & 0x0Fu8) as I64],
+		h[(b[4] & 0x0Fu8) as I64],
+		h[((b[5] >> 4) & 0x0Fu8) as I64],
+		h[(b[5] & 0x0Fu8) as I64],
+		b'-',
+		h[((b[6] >> 4) & 0x0Fu8) as I64],
+		h[(b[6] & 0x0Fu8) as I64],
+		h[((b[7] >> 4) & 0x0Fu8) as I64],
+		h[(b[7] & 0x0Fu8) as I64],
+		b'-',
+		h[((b[8] >> 4) & 0x0Fu8) as I64],
+		h[(b[8] & 0x0Fu8) as I64],
+		h[((b[9] >> 4) & 0x0Fu8) as I64],
+		h[(b[9] & 0x0Fu8) as I64],
+		b'-',
+		h[((b[10] >> 4) & 0x0Fu8) as I64],
+		h[(b[10] & 0x0Fu8) as I64],
+		h[((b[11] >> 4) & 0x0Fu8) as I64],
+		h[(b[11] & 0x0Fu8) as I64],
+		h[((b[12] >> 4) & 0x0Fu8) as I64],
+		h[(b[12] & 0x0Fu8) as I64],
+		h[((b[13] >> 4) & 0x0Fu8) as I64],
+		h[(b[13] & 0x0Fu8) as I64],
+		h[((b[14] >> 4) & 0x0Fu8) as I64],
+		h[(b[14] & 0x0Fu8) as I64],
+		h[((b[15] >> 4) & 0x0Fu8) as I64],
+		h[(b[15] & 0x0Fu8) as I64],
+	]
 	String.FromBytes(out.AsSlice())
 }
 

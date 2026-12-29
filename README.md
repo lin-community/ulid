@@ -16,7 +16,7 @@ Pure-Lin lexicographically sortable [ULID](https://github.com/ulid/spec) (with m
 
 ```toml
 [dependencies]
-"lin-community/ulid" = "0.2.1"
+"lin-community/ulid" = "0.2.3"
 ```
 
 ```bash
@@ -78,6 +78,18 @@ pub fun Main() -> I64 {
 - **Monotonic Generator**: `Monotonic.Default()`, `Monotonic.New(seed)`, `Monotonic.WithRng(rng)`, `Monotonic.WithLast(seed, last)`, `Monotonic.WithLastRng(rng, last)`, `mono.Next()`, `mono.NextAt(unixMs)`
 - **NanoID**: `DEFAULT_ALPHABET`, `DEFAULT_SIZE`, `NanoId()`, `NanoIdWithSize(size)`, `NanoIdWithRng(size, var rng)`, `NanoIdCustom(alphabet, size, var rng)`, `NanoIdCustomWith(alphabet, size, nextU64)`
 - **UUID / RFC 9562 UUIDv7 Interop**: `FromUuidBytes(bytes)`, `FromUuidString(s)`, `FromUuidV7Bytes(bytes)`, `FromUuidV7String(s)`, `GenerateUuidV7(unixMs, var rng)`, `ToUuidBytes()`, `ToUuidString()`, `IsUuidV7()`, `ToUuidV7Bytes()`, `ToUuidV7Checked()`, `ToUuidV7String()`
+
+## Performance Benchmarks
+
+Measured with `lin bench --opt speed --samples 5 --time 300ms .` on `Lin 0.22.0-rc.1` (`aarch64-macos`, Apple Silicon, **`0 unsafe`** across all `src/*.lin`), comparing `0.2.2` vs `0.2.3`:
+
+| Benchmark | `0.2.2` Median (`B/op`, `allocs`) | `0.2.3` Median (`B/op`, `allocs`) | Speedup |
+| --- | ---: | ---: | ---: |
+| `BenchNanoId21` | `577.9 ns` (`144 B`, `5`) | **`145.9 ns`** (`32 B`, `1`) | **3.96x** |
+| `BenchUlidParse` | `76.6 ns` (`0 B`, `0`) | **`46.9 ns`** (`0 B`, `0`) | **1.63x** |
+| `BenchUlidMonotonicNextAt` | `40.4 ns` (`0 B`, `0`) | **`25.3 ns`** (`0 B`, `0`) | **1.60x** |
+| `BenchUlidGenerate` | `18.1 ns` (`0 B`, `0`) | **`13.8 ns`** (`0 B`, `0`) | **1.31x** |
+| `BenchUlidToString` | `90.3 ns` (`32 B`, `1`) | **`84.5 ns`** (`32 B`, `1`) | **1.07x** |
 
 ## License
 

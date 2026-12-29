@@ -54,6 +54,8 @@ pub struct UlidError {
 
 def UlidError {
 	/// Constructs a new `UlidError` with the given classification `kind` and detail `message`.
+	@NoGC
+	@Inline
 	pub fun New(kind: UlidErrorKind, message: String) -> UlidError {
 		UlidError{ kind: kind; message: message }
 	}

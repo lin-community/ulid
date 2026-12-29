@@ -126,6 +126,25 @@ pub fun NanoIdWithSize(size: I64) -> String ! UlidError {
 	if size == 0 {
 		return .Ok("")
 	}
+	if size <= 128 {
+		match rand.Bytes(size) {
+			.Ok(rb) => {
+				if rb.Len() >= size {
+					let alpha = DEFAULT_ALPHABET.Bytes()
+					var out = Array[U8, 128].Zero()
+					var i = 0
+					for i < size {
+						out[i] = alpha[(rb[i] & 63u8) as I64]
+						i += 1
+					}
+					return .Ok(String.FromBytes(out.AsSlice()[0..size]))
+				}
+			}
+			.Err(_) => {}
+		}
+		var fallback = rand.Rng.New()
+		return NanoIdWithRng(size, var fallback)
+	}
 	let fullWords = size / 8
 	let extraWord = if size % 8 != 0 { 1 } else { 0 }
 	let words = fullWords + extraWord
@@ -171,8 +190,53 @@ pub fun NanoIdWithSize(size: I64) -> String ! UlidError {
 }
 
 /// Generates a URL-safe NanoID of `size` characters using `DEFAULT_ALPHABET` and the provided `rng`.
+@Inline
 pub fun NanoIdWithRng(size: I64, var rng: rand.Rng) -> String ! UlidError {
-	NanoIdCustom(DEFAULT_ALPHABET, size, var rng)
+	if size < 0 {
+		return .Err(UlidError.New(.InvalidInput, "ulid: NanoID size must be non-negative"))
+	}
+	if size == 0 {
+		return .Ok("")
+	}
+	let alpha = DEFAULT_ALPHABET.Bytes()
+	if size <= 128 {
+		var out = Array[U8, 128].Zero()
+		var generated: I64 = 0
+		for generated + 8 <= size {
+			let w = rng.NextU64()
+			out[generated] = alpha[(w & 63u64) as I64]
+			out[generated + 1] = alpha[((w >> 8u64) & 63u64) as I64]
+			out[generated + 2] = alpha[((w >> 16u64) & 63u64) as I64]
+			out[generated + 3] = alpha[((w >> 24u64) & 63u64) as I64]
+			out[generated + 4] = alpha[((w >> 32u64) & 63u64) as I64]
+			out[generated + 5] = alpha[((w >> 40u64) & 63u64) as I64]
+			out[generated + 6] = alpha[((w >> 48u64) & 63u64) as I64]
+			out[generated + 7] = alpha[((w >> 56u64) & 63u64) as I64]
+			generated += 8
+		}
+		if generated < size {
+			var w = rng.NextU64()
+			for generated < size {
+				out[generated] = alpha[(w & 63u64) as I64]
+				w = w >> 8u64
+				generated += 1
+			}
+		}
+		return .Ok(String.FromBytes(out.AsSlice()[0..size]))
+	}
+	let out = List[U8].WithCapacity(size)
+	var generated: I64 = 0
+	for generated < size {
+		var w = rng.NextU64()
+		var byteIdx: I64 = 0
+		for byteIdx < 8 && generated < size {
+			out.Push(alpha[(w & 63u64) as I64])
+			w = w >> 8u64
+			generated += 1
+			byteIdx += 1
+		}
+	}
+	.Ok(String.FromBytes(out))
 }
 
 /// Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using an injectable
@@ -224,6 +288,120 @@ pub fun NanoIdCustomWith(alphabet: String, size: I64, nextU64: () -> U64) -> Str
 /// Generates a NanoID of `size` characters from a custom `alphabet` (`1..=255` symbols) using unbiased
 /// bitmask rejection sampling (`mask = (2 << floor(log2(len - 1))) - 1` for `len > 1`).
 pub fun NanoIdCustom(alphabet: String, size: I64, var rng: rand.Rng) -> String ! UlidError {
+	if size < 0 {
+		return .Err(UlidError.New(.InvalidInput, "ulid: NanoID size must be non-negative"))
+	}
+	if alphabet.Len() == 0 {
+		return .Err(UlidError.New(.InvalidLength, "ulid: NanoID alphabet length must be between 1 and 255"))
+	}
+	if alphabet == DEFAULT_ALPHABET {
+		return NanoIdWithRng(size, var rng)
+	}
+	if IsAsciiString(alphabet) {
+		let alphaLen = alphabet.Len()
+		if alphaLen < 1 || alphaLen > MAX_NANOID_ALPHABET_LEN {
+			return .Err(UlidError.New(.InvalidLength, "ulid: NanoID alphabet length must be between 1 and 255"))
+		}
+		if size == 0 {
+			return .Ok("")
+		}
+		let alpha = alphabet.Bytes()
+		if alphaLen == 1 {
+			let b0 = alpha[0]
+			if size <= 128 {
+				var out = Array[U8, 128].Zero()
+				var i = 0
+				for i < size {
+					out[i] = b0
+					i += 1
+				}
+				return .Ok(String.FromBytes(out.AsSlice()[0..size]))
+			}
+			let out = List[U8].WithCapacity(size)
+			var i = 0
+			for i < size {
+				out.Push(b0)
+				i += 1
+			}
+			return .Ok(String.FromBytes(out))
+		}
+		let mask = BitmaskForAlphabet(alphaLen) as U64
+		let uAlphaLen = alphaLen as U64
+		if size <= 128 {
+			var out = Array[U8, 128].Zero()
+			var generated: I64 = 0
+			var stalledWords: I64 = 0
+			var stalledMix: U64 = 0u64
+			for generated < size {
+				let word = rng.NextU64()
+				var w = word
+				var accepted = false
+				var byteIdx = 0
+				for byteIdx < 8 && generated < size {
+					let idx = w & mask
+					w = w >> 8u64
+					if idx < uAlphaLen {
+						out[generated] = alpha[idx as I64]
+						generated += 1
+						accepted = true
+					}
+					byteIdx += 1
+				}
+				if accepted {
+					stalledWords = 0
+					stalledMix = 0u64
+				} else {
+					stalledWords += 1
+					stalledMix = Mix64(stalledMix ^ word)
+					if stalledWords >= MAX_NANOID_STALLED_WORDS {
+						for generated < size {
+							let pos = (generated + 1) as U64
+							let mixed = Mix64(stalledMix + pos * 0x9E3779B97F4A7C15u64)
+							out[generated] = alpha[MultiplyHighIndex(mixed, alphaLen)]
+							generated += 1
+						}
+					}
+				}
+			}
+			return .Ok(String.FromBytes(out.AsSlice()[0..size]))
+		}
+		let out = List[U8].WithCapacity(size)
+		var generated: I64 = 0
+		var stalledWords: I64 = 0
+		var stalledMix: U64 = 0u64
+		for generated < size {
+			let word = rng.NextU64()
+			var w = word
+			var accepted = false
+			var byteIdx = 0
+			for byteIdx < 8 && generated < size {
+				let idx = w & mask
+				w = w >> 8u64
+				if idx < uAlphaLen {
+					out.Push(alpha[idx as I64])
+					generated += 1
+					accepted = true
+				}
+				byteIdx += 1
+			}
+			if accepted {
+				stalledWords = 0
+				stalledMix = 0u64
+			} else {
+				stalledWords += 1
+				stalledMix = Mix64(stalledMix ^ word)
+				if stalledWords >= MAX_NANOID_STALLED_WORDS {
+					for generated < size {
+						let pos = (generated + 1) as U64
+						let mixed = Mix64(stalledMix + pos * 0x9E3779B97F4A7C15u64)
+						out.Push(alpha[MultiplyHighIndex(mixed, alphaLen)])
+						generated += 1
+					}
+				}
+			}
+		}
+		return .Ok(String.FromBytes(out))
+	}
 	let boxed = box rng
 	let res = NanoIdCustomWith(alphabet, size, => (*boxed).NextU64())
 	rng = *boxed

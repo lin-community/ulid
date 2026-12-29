@@ -18,7 +18,7 @@
 
 ```toml
 [dependencies]
-"lin-community/ulid" = "0.2.1"
+"lin-community/ulid" = "0.2.3"
 ```
 
 ```bash
@@ -80,6 +80,18 @@ pub fun Main() -> I64 {
 - **单调生成器**：`Monotonic.Default()`、`Monotonic.New(seed)`、`Monotonic.WithRng(rng)`、`Monotonic.WithLast(seed, last)`、`Monotonic.WithLastRng(rng, last)`、`mono.Next()`、`mono.NextAt(unixMs)`
 - **NanoID**：`DEFAULT_ALPHABET`、`DEFAULT_SIZE`、`NanoId()`、`NanoIdWithSize(size)`、`NanoIdWithRng(size, var rng)`、`NanoIdCustom(alphabet, size, var rng)`、`NanoIdCustomWith(alphabet, size, nextU64)`
 - **UUID / RFC 9562 UUIDv7 互转**：`FromUuidBytes(bytes)`、`FromUuidString(s)`、`FromUuidV7Bytes(bytes)`、`FromUuidV7String(s)`、`GenerateUuidV7(unixMs, var rng)`、`ToUuidBytes()`、`ToUuidString()`、`IsUuidV7()`、`ToUuidV7Bytes()`、`ToUuidV7Checked()`、`ToUuidV7String()`
+
+## 性能基准（Performance Benchmarks）
+
+在 `Lin 0.22.0-rc.1`（`aarch64-macos`，Apple Silicon，全部源码 **`0 unsafe`**）下执行 `lin bench --opt speed --samples 5 --time 300ms .` 实测（`0.2.2` vs `0.2.3`）：
+
+| 基准测试 | `0.2.2` 中位数（`B/op`, `allocs`） | `0.2.3` 中位数（`B/op`, `allocs`） | 提速 |
+| --- | ---: | ---: | ---: |
+| `BenchNanoId21` | `577.9 ns`（`144 B`, `5`） | **`145.9 ns`**（`32 B`, `1`） | **3.96x** |
+| `BenchUlidParse` | `76.6 ns`（`0 B`, `0`） | **`46.9 ns`**（`0 B`, `0`） | **1.63x** |
+| `BenchUlidMonotonicNextAt` | `40.4 ns`（`0 B`, `0`） | **`25.3 ns`**（`0 B`, `0`） | **1.60x** |
+| `BenchUlidGenerate` | `18.1 ns`（`0 B`, `0`） | **`13.8 ns`**（`0 B`, `0`） | **1.31x** |
+| `BenchUlidToString` | `90.3 ns`（`32 B`, `1`） | **`84.5 ns`**（`32 B`, `1`） | **1.07x** |
 
 ## 许可证
 
