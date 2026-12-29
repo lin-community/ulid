@@ -184,19 +184,60 @@ pub fun New() -> Ulid {
 	Ulid{ bytes: b }
 }
 
+// 128-entry ASCII lookup table for Crockford's Base32 lenient decoding (case-insensitive;
+// I/i/L/l -> 1, O/o -> 0 per Douglas Crockford's Base32 specification; U/u still strictly rejected).
+const CROCKFORD_LENIENT_DECODE_TABLE: Slice[U8] = [
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x01, 0x12, 0x13, 0x01, 0x14, 0x15, 0x00,
+	0x16, 0x17, 0x18, 0x19, 0x1A, 0xFF, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0xFF, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x01, 0x12, 0x13, 0x01, 0x14, 0x15, 0x00,
+	0x16, 0x17, 0x18, 0x19, 0x1A, 0xFF, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+]
+
+@NoGC
+fun DecodeCrockfordLenientByte(b: U8) -> I64 {
+	if b >= 128 as U8 {
+		return -1
+	}
+	let v = CROCKFORD_LENIENT_DECODE_TABLE[b as I64]
+	if v == CROCKFORD_INVALID {
+		return -1
+	}
+	v as I64
+}
+
 /// Parses a 26-character case-insensitive Crockford's Base32 ULID string.
 ///
 /// Per the official ULID specification:
 /// - Accepts `0-9` and `A-Z` / `a-z` excluding `I`, `L`, `O`, `U`.
 /// - Rejects strings whose length is not 26 or whose first character exceeds `'7'` (128-bit overflow).
 pub fun Parse(s: String) -> Ulid ! UlidError {
+	ParseWithTable(s, false)
+}
+
+/// Parses a 26-character Crockford's Base32 ULID string with Crockford lookalike folding:
+/// `I`/`i`/`L`/`l` decode to `1` and `O`/`o` decode to `0`, while `U`/`u`, non-Base32
+/// characters, invalid lengths, and 128-bit overflow (`> 7ZZZZZZZZZZZZZZZZZZZZZZZZZ`)
+/// are still strictly rejected.
+pub fun ParseLenient(s: String) -> Ulid ! UlidError {
+	ParseWithTable(s, true)
+}
+
+fun ParseWithTable(s: String, lenient: Bool) -> Ulid ! UlidError {
 	if s.Len() != ENCODED_LEN {
 		return .Err(UlidError.New(.InvalidLength, "ulid: expected 26 characters"))
 	}
 	var vals = Array[U8, 26].Zero()
 	var i = 0
 	for i < ENCODED_LEN {
-		let v = DecodeCrockfordByte(s.ByteAt(i))
+		let v = if lenient {
+			DecodeCrockfordLenientByte(s.ByteAt(i))
+		} else {
+			DecodeCrockfordByte(s.ByteAt(i))
+		}
 		if v < 0 {
 			return .Err(UlidError.New(.InvalidCharacter, "ulid: invalid Crockford Base32 character"))
 		}
@@ -333,5 +374,13 @@ def Ulid {
 			i += 1
 		}
 		true
+	}
+}
+
+def Ulid: Eq {
+	/// Returns `true` when both ULIDs have identical 128-bit values.
+	@NoGC
+	pub fun Eq(self, other: Ulid) -> Bool {
+		self.Equals(other)
 	}
 }

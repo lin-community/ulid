@@ -96,3 +96,90 @@ def Monotonic {
 		self.NextAt(NowMillis())
 	}
 }
+
+@When(BuildTarget.HAS_THREADS) {
+	/// Thread-safe monotonic ULID generator backed by `Mutex[Monotonic]`.
+	///
+	/// Safe to share across concurrent tasks/threads while preserving strict same-millisecond
+	/// ordering and 100% uniqueness under `--race`.
+	pub struct SyncMonotonic {
+		inner: Mutex[Monotonic]
+	}
+
+	def SyncMonotonic {
+		/// Creates a deterministic thread-safe monotonic generator seeded with `seed`.
+		pub fun New(seed: U64) -> SyncMonotonic {
+			SyncMonotonic{ inner: Mutex[Monotonic].New(Monotonic.New(seed)) }
+		}
+
+		/// Creates a thread-safe monotonic generator seeded from the OS CSPRNG.
+		pub fun Default() -> SyncMonotonic {
+			SyncMonotonic{ inner: Mutex[Monotonic].New(Monotonic.Default()) }
+		}
+
+		/// Creates a thread-safe monotonic generator initialized from a persisted `last` ULID.
+		pub fun WithLast(seed: U64, last: Ulid) -> SyncMonotonic {
+			SyncMonotonic{ inner: Mutex[Monotonic].New(Monotonic.WithLast(seed, last)) }
+		}
+
+		/// Generates the next strictly increasing ULID at timestamp `unixMs` under mutual exclusion.
+		pub fun NextAt(self, unixMs: U64) -> Ulid ! UlidError {
+			self.inner.With { m =>
+				var cur = *m
+				let res = cur.NextAt(unixMs)
+				*m = cur
+				res
+			}
+		}
+
+		/// Generates the next strictly increasing ULID using the current UTC wall-clock milliseconds.
+		pub fun Next(self) -> Ulid ! UlidError {
+			self.inner.With { m =>
+				var cur = *m
+				let res = cur.Next()
+				*m = cur
+				res
+			}
+		}
+	}
+}
+
+@When(!BuildTarget.HAS_THREADS) {
+	/// Single-threaded monotonic ULID handle with the same API as threaded `SyncMonotonic`.
+	pub struct SyncMonotonic {
+		inner: ^Monotonic
+	}
+
+	def SyncMonotonic {
+		/// Creates a deterministic monotonic generator seeded with `seed`.
+		pub fun New(seed: U64) -> SyncMonotonic {
+			SyncMonotonic{ inner: box Monotonic.New(seed) }
+		}
+
+		/// Creates a monotonic generator seeded from the OS CSPRNG.
+		pub fun Default() -> SyncMonotonic {
+			SyncMonotonic{ inner: box Monotonic.Default() }
+		}
+
+		/// Creates a monotonic generator initialized from a persisted `last` ULID.
+		pub fun WithLast(seed: U64, last: Ulid) -> SyncMonotonic {
+			SyncMonotonic{ inner: box Monotonic.WithLast(seed, last) }
+		}
+
+		/// Generates the next strictly increasing ULID at timestamp `unixMs`.
+		pub fun NextAt(self, unixMs: U64) -> Ulid ! UlidError {
+			var cur = *self.inner
+			let res = cur.NextAt(unixMs)
+			*self.inner = cur
+			res
+		}
+
+		/// Generates the next strictly increasing ULID using the current UTC wall-clock milliseconds.
+		pub fun Next(self) -> Ulid ! UlidError {
+			var cur = *self.inner
+			let res = cur.Next()
+			*self.inner = cur
+			res
+		}
+	}
+}

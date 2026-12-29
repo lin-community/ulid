@@ -602,3 +602,171 @@ fun TestConcurrentNewAndNanoId(t: ^testing.Test) {
 		idx += 1
 	}
 }
+
+@Test
+fun TestCrockfordLenientDecodeAndOverflowBoundaries(t: ^testing.Test) {
+	// Crockford Base32 lookalike folding: I/i/L/l -> 1, O/o -> 0
+	let canonical = match Parse("01ARZ3NDEKTSV4RRFFQ69G5FAV") {
+		.Ok(u) => u
+		.Err(e) => {
+			t.Fail(e.ToString())
+			Zero()
+		}
+	}
+	for variant in [
+		"OIARZ3NDEKTSV4RRFFQ69G5FAV", "oIARZ3NDEKTSV4RRFFQ69G5FAV", "OlARZ3NDEKTSV4RRFFQ69G5FAV",
+		"oLaRZ3nDeKtSv4rrffq69g5fav",
+	] {
+		// Strict Parse rejects I/L/O
+		if let .Ok(_) = Parse(variant) {
+			t.Fail("strict Parse must reject Crockford lookalikes: " + variant)
+		}
+		// ParseLenient folds I/L->1 and O->0 and produces identical bytes & canonical ToString()
+		match ParseLenient(variant) {
+			.Ok(u) => {
+				t.Assert(u == canonical, "ParseLenient must equal canonical ULID via Eq")
+				t.Equal(u.ToString(), "01ARZ3NDEKTSV4RRFFQ69G5FAV")
+			}
+			.Err(e) => t.Fail("ParseLenient failed on " + variant + ": " + e.ToString())
+		}
+	}
+
+	// All-O -> Zero(), all-I/L -> all-1
+	match ParseLenient("OOOOOOOOOOOOOOOOOOOOOOOOOO") {
+		.Ok(u) => t.Assert(u == Zero(), "all-O must decode to Zero()")
+		.Err(e) => t.Fail(e.ToString())
+	}
+	match ParseLenient("IiLl1111111111111111111111") {
+		.Ok(u) => t.Equal(u.ToString(), "11111111111111111111111111")
+		.Err(e) => t.Fail(e.ToString())
+	}
+
+	// ParseLenient MUST still reject U/u, invalid lengths, whitespace, and > 7ZZZZZZZZZZZZZZZZZZZZZZZZZ overflow
+	for bad in [
+		"01ARZ3NDEKTSV4RRFFQ69G5FAU", "01ARZ3NDEKTSV4RRFFQ69G5FAu", "U0000000000000000000000000",
+		"01ARZ3NDEK-SV4RRFFQ69G5FAV", " 01ARZ3NDEKTSV4RRFFQ69G5FA", "01ARZ3NDEKTSV4RRFFQ69G5FA",
+	] {
+		if let .Ok(_) = ParseLenient(bad) {
+			t.Fail("ParseLenient must reject invalid input: " + bad)
+		}
+	}
+	for over in [
+		"80000000000000000000000000", "90000000000000000000000000", "A0000000000000000000000000",
+		"ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+	] {
+		match ParseLenient(over) {
+			.Ok(_) => t.Fail("ParseLenient must reject 128-bit overflow: " + over)
+			.Err(e) => t.Assert(e.kind == .Overflow, "overflow must report Overflow kind")
+		}
+	}
+}
+
+@When(BuildTarget.HAS_THREADS)
+@Test
+fun TestConcurrentSyncMonotonicSameMsAndLiveRace(t: ^testing.Test) {
+	// 1. 8 threads hammering one SyncMonotonic at the EXACT same millisecond
+	let fixedMs = 1700000001234u64
+	let workers = 8
+	let perWorker = 64
+	let total = workers * perWorker
+	let shared = SyncMonotonic.New(4242u64)
+	let ch = Channel[String].New(total)
+	let okCh = Channel[Bool].New(workers)
+
+	var w = 0
+	for w < workers {
+		let gen = shared
+		let out = ch
+		let okOut = okCh
+		_ = spawn {
+			var prev = ""
+			var ok = true
+			var i = 0
+			for i < perWorker {
+				match gen.NextAt(fixedMs) {
+					.Ok(u) => {
+						let s = u.ToString()
+						if u.TimestampMs() != fixedMs {
+							ok = false
+						}
+						if prev != "" && prev >= s {
+							ok = false
+						}
+						prev = s
+						_ = out <- s
+					}
+					.Err(_) => {
+						ok = false
+					}
+				}
+				i += 1
+			}
+			_ = okOut <- ok
+		}
+		w += 1
+	}
+
+	var k = 0
+	for k < workers {
+		t.Assert(<-okCh ?? false, "per-thread SyncMonotonic same-ms ordering failed")
+		k += 1
+	}
+	let seen: Set[String] = []
+	var idx = 0
+	for idx < total {
+		let s = <-ch ?? ""
+		t.Assert(IsValid(s), "concurrent SyncMonotonic output must be valid ULID")
+		t.Assert(!seen.Has(s), "concurrent SyncMonotonic produced duplicate ULID: " + s)
+		seen.Add(s)
+		idx += 1
+	}
+	t.Equal(seen.Len(), total)
+
+	// 2. Live wall-clock SyncMonotonic.Default() across 8 concurrent threads
+	let liveShared = SyncMonotonic.Default()
+	let liveCh = Channel[String].New(total)
+	let liveOk = Channel[Bool].New(workers)
+	w = 0
+	for w < workers {
+		let gen = liveShared
+		let out = liveCh
+		let okOut = liveOk
+		_ = spawn {
+			var prev = ""
+			var ok = true
+			var i = 0
+			for i < perWorker {
+				match gen.Next() {
+					.Ok(u) => {
+						let s = u.ToString()
+						if prev != "" && prev >= s {
+							ok = false
+						}
+						prev = s
+						_ = out <- s
+					}
+					.Err(_) => {
+						ok = false
+					}
+				}
+				i += 1
+			}
+			_ = okOut <- ok
+		}
+		w += 1
+	}
+	k = 0
+	for k < workers {
+		t.Assert(<-liveOk ?? false, "per-thread live SyncMonotonic ordering failed")
+		k += 1
+	}
+	let seenLive: Set[String] = []
+	idx = 0
+	for idx < total {
+		let s = <-liveCh ?? ""
+		t.Assert(IsValid(s) && !seenLive.Has(s), "live SyncMonotonic uniqueness failed")
+		seenLive.Add(s)
+		idx += 1
+	}
+	t.Equal(seenLive.Len(), total)
+}
