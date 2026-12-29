@@ -1,8 +1,8 @@
 # ulid
 
-[English](README.md) | **简体中文**
+[English](README.md) | 简体中文
 
-面向 [Lin](https://github.com/linlang-dev/lin) 编程语言的纯 Lin 字典序可排序 [ULID](https://github.com/ulid/spec)（含单调生成器）与 URL 安全 [NanoID](https://github.com/ai/nanoid) 生成器。
+面向 [Lin](https://github.com/linlang-dev/lin) 编程语言（`>=0.22.0`）的纯 Lin 字典序可排序 [ULID](https://github.com/ulid/spec)（含单调生成器）与 URL 安全 [NanoID](https://github.com/ai/nanoid) 生成器。
 
 ## 功能特性
 
@@ -10,14 +10,15 @@
 - **大小写不敏感的 ULID 解析器与校验器**：`Parse` 与 `IsValid` 接受大小写 Crockford Base32（按 ULID 规范排除 `I`、`L`、`O`、`U`）并拒绝 128 位溢出（首字符 `> '7'`）。
 - **单调 ULID 生成器（`Monotonic`）**：通过 80 位大端序递增，在同一毫秒内（或时钟回拨时）保证严格递增的 ULID，80 位熵溢出时返回 `UlidError`（`.EntropyExhausted`）。
 - **无偏 NanoID 生成器**：使用掩码拒绝采样实现零模偏差的 21 字符 URL 安全 ID（`NanoId`），并支持自定义长度与自定义字符表（`1..=255` 个符号，ASCII 或 Unicode）。
+- **无损 UUID 与 RFC 9562 UUIDv7 互转**：提供覆盖全部 `2^128` 值的无损 128 位双向映射（`ToUuidBytes` / `ToUuidString` / `FromUuidBytes` / `FromUuidString`），以及保留 48 位时间戳与 74 位随机数的严格 RFC 9562 UUIDv7 互操作辅助函数（`GenerateUuidV7`、`IsUuidV7`、`ToUuidV7Bytes`、`ToUuidV7Checked`、`ToUuidV7String`、`FromUuidV7Bytes`、`FromUuidV7String`）。
 
 ## 安装
 
-请通过 `lin add lin-community/ulid` 添加至 `lin.toml`：
+在 `lin.toml` 中添加依赖：
 
 ```toml
 [dependencies]
-"lin-community/ulid" = "0.2.0"
+"lin-community/ulid" = "0.2.1"
 ```
 
 ```bash
@@ -78,6 +79,7 @@ pub fun Main() -> I64 {
 - **ULID 方法**：`ToString()`、`TimestampMs()`、`RandomBytes()`、`Compare(other)`、`Equals(other)`、`IsZero()`
 - **单调生成器**：`Monotonic.Default()`、`Monotonic.New(seed)`、`Monotonic.WithRng(rng)`、`Monotonic.WithLast(seed, last)`、`Monotonic.WithLastRng(rng, last)`、`mono.Next()`、`mono.NextAt(unixMs)`
 - **NanoID**：`DEFAULT_ALPHABET`、`DEFAULT_SIZE`、`NanoId()`、`NanoIdWithSize(size)`、`NanoIdWithRng(size, var rng)`、`NanoIdCustom(alphabet, size, var rng)`、`NanoIdCustomWith(alphabet, size, nextU64)`
+- **UUID / RFC 9562 UUIDv7 互转**：`FromUuidBytes(bytes)`、`FromUuidString(s)`、`FromUuidV7Bytes(bytes)`、`FromUuidV7String(s)`、`GenerateUuidV7(unixMs, var rng)`、`ToUuidBytes()`、`ToUuidString()`、`IsUuidV7()`、`ToUuidV7Bytes()`、`ToUuidV7Checked()`、`ToUuidV7String()`
 
 ## 许可证
 

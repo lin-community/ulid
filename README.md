@@ -1,6 +1,8 @@
 # ulid
 
-Pure-Lin lexicographically sortable [ULID](https://github.com/ulid/spec) (with monotonic generator) and URL-safe [NanoID](https://github.com/ai/nanoid) generator for the [Lin](https://github.com/linlang-dev/lin) programming language.
+English | [简体中文](README.zh-CN.md)
+
+Pure-Lin lexicographically sortable [ULID](https://github.com/ulid/spec) (with monotonic generator) and URL-safe [NanoID](https://github.com/ai/nanoid) generator for the [Lin](https://github.com/linlang-dev/lin) programming language (`>=0.22.0`).
 
 ## Features
 
@@ -8,12 +10,13 @@ Pure-Lin lexicographically sortable [ULID](https://github.com/ulid/spec) (with m
 - **Case-insensitive ULID parser & validator**: `Parse` and `IsValid` accept uppercase and lowercase Crockford Base32 (`I`, `L`, `O`, `U` excluded per the ULID specification) and reject 128-bit overflow (first character `> '7'`).
 - **Monotonic ULID generator (`Monotonic`)**: strictly increasing ULIDs within the same millisecond (or across backward clock drift) via 80-bit big-endian increment, returning `UlidError` (`.EntropyExhausted`) on 80-bit entropy overflow.
 - **Unbiased NanoID generator**: 21-character URL-safe IDs (`NanoId`) as well as custom sizes and custom alphabets (`1..=255` symbols, ASCII or Unicode) using bitmask rejection sampling with zero modulo bias.
+- **Lossless UUID & RFC 9562 UUIDv7 conversion**: exact 128-bit bidirectional mapping over all `2^128` values (`ToUuidBytes` / `ToUuidString` / `FromUuidBytes` / `FromUuidString`), plus RFC 9562 UUIDv7 interoperability preserving the 48-bit timestamp and 74 random bits (`GenerateUuidV7`, `IsUuidV7`, `ToUuidV7Bytes`, `ToUuidV7Checked`, `ToUuidV7String`, `FromUuidV7Bytes`, `FromUuidV7String`).
 
 ## Installation
 
 ```toml
 [dependencies]
-"lin-community/ulid" = "0.2.0"
+"lin-community/ulid" = "0.2.1"
 ```
 
 ```bash
@@ -74,6 +77,7 @@ pub fun Main() -> I64 {
 - **ULID Methods**: `ToString()`, `TimestampMs()`, `RandomBytes()`, `Compare(other)`, `Equals(other)`, `IsZero()`
 - **Monotonic Generator**: `Monotonic.Default()`, `Monotonic.New(seed)`, `Monotonic.WithRng(rng)`, `Monotonic.WithLast(seed, last)`, `Monotonic.WithLastRng(rng, last)`, `mono.Next()`, `mono.NextAt(unixMs)`
 - **NanoID**: `DEFAULT_ALPHABET`, `DEFAULT_SIZE`, `NanoId()`, `NanoIdWithSize(size)`, `NanoIdWithRng(size, var rng)`, `NanoIdCustom(alphabet, size, var rng)`, `NanoIdCustomWith(alphabet, size, nextU64)`
+- **UUID / RFC 9562 UUIDv7 Interop**: `FromUuidBytes(bytes)`, `FromUuidString(s)`, `FromUuidV7Bytes(bytes)`, `FromUuidV7String(s)`, `GenerateUuidV7(unixMs, var rng)`, `ToUuidBytes()`, `ToUuidString()`, `IsUuidV7()`, `ToUuidV7Bytes()`, `ToUuidV7Checked()`, `ToUuidV7String()`
 
 ## License
 
