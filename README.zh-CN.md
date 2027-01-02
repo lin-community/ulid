@@ -18,7 +18,7 @@
 
 ```toml
 [dependencies]
-"lin-community/ulid" = "0.2.3"
+"lin-community/ulid" = "^0.2.5"
 ```
 
 ```bash
